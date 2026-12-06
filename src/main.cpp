@@ -14,6 +14,7 @@
 #include <QUrl>
 
 #include "backend.h"
+#include "singleinstance.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -33,6 +34,17 @@ int main(int argc, char *argv[]) {
     app.setWindowIcon(QIcon::fromTheme("relay", QIcon(":/relay.svg")));
 
     QQuickStyle::setStyle("Material");
+
+    // Closing the window hides Relay, so the page, login, and socket stay warm
+    // for the next launch; Ctrl+Q is what quits.
+    app.setQuitOnLastWindowClosed(false);
+
+    // A look run is a separate, short-lived process: it must draw its own
+    // window even while the user's Relay is still running in the background.
+    const bool looking = qEnvironmentVariableIsSet("OMARCHY_LOOK_SCREENSHOT");
+    SingleInstance instance;
+    if (!looking && !instance.acquire())
+        return 0;
 
     // Installed before anything is translated, and every qsTr() binding is
     // re-evaluated when the Omarchy language changes.
@@ -56,6 +68,16 @@ int main(int argc, char *argv[]) {
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
+
+    // A second launch from the launcher, or a click on a notification, brings
+    // the one window forward instead of starting another Chromium.
+    QObject::connect(&instance, &SingleInstance::showRequested, &app, [&engine] {
+        if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst())) {
+            window->show();
+            window->requestActivate();
+            window->raise();
+        }
+    });
 
     // `omarchy agent look app` runs the app offscreen with these set, to see
     // the window without a display: size it to OMARCHY_LOOK_SIZE when given,

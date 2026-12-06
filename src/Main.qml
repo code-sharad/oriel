@@ -23,6 +23,14 @@ ApplicationWindow {
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
     readonly property var page: webLoader.item
 
+    // The window is the page, and the process is what keeps notifications
+    // coming: closing hides it, and Ctrl+Q quits. The next launch finds this
+    // process through its local socket and brings the window straight back.
+    onClosing: function(close) {
+        close.accepted = false
+        win.hide()
+    }
+
     // WhatsApp is a page you type into, so the bare keys belong to it. Every
     // shortcut here is on Ctrl (or F1), and nothing is claimed by a single
     // letter.
@@ -33,7 +41,7 @@ ApplicationWindow {
     Shortcut { sequences: ["Ctrl++", "Ctrl+="]; onActivated: if (win.page) win.page.zoomIn() }
     Shortcut { sequence: "Ctrl+-"; onActivated: if (win.page) win.page.zoomOut() }
     Shortcut { sequence: "Ctrl+0"; onActivated: if (win.page) win.page.resetZoom() }
-    Shortcut { sequence: "Ctrl+W"; onActivated: Qt.quit() }
+    Shortcut { sequence: "Ctrl+W"; onActivated: win.close() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
 
     // Right-to-left languages mirror the chrome; the web page follows its own
@@ -60,6 +68,7 @@ ApplicationWindow {
                 win.visibility = on ? Window.FullScreen : Window.Windowed
             }
             function onActivated() {
+                win.show()
                 win.requestActivate()
                 win.raise()
             }
@@ -228,7 +237,7 @@ ApplicationWindow {
                     { keys: "Ctrl++", action: qsTr("Zoom in") },
                     { keys: "Ctrl+-", action: qsTr("Zoom out") },
                     { keys: "Ctrl+0", action: qsTr("Reset zoom") },
-                    { keys: "Ctrl+W", action: qsTr("Close window") },
+                    { keys: "Ctrl+W", action: qsTr("Hide window") },
                     { keys: "Ctrl+Q", action: qsTr("Quit") }
                 ]
                 delegate: RowLayout {
@@ -247,6 +256,14 @@ ApplicationWindow {
 
             Label {
                 Layout.topMargin: 12
+                Layout.preferredWidth: 440
+                text: qsTr("Closing the window keeps Relay running, so messages can still reach you. Use Ctrl+Q to quit.")
+                color: theme.colors.dark_foreground || theme.foreground
+                wrapMode: Text.Wrap
+                font.pixelSize: 13
+            }
+
+            Label {
                 Layout.preferredWidth: 440
                 text: qsTr("Relay only shows WhatsApp Web; your messages stay end-to-end encrypted by WhatsApp.")
                 color: theme.colors.dark_foreground || theme.foreground

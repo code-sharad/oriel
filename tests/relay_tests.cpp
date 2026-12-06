@@ -16,6 +16,7 @@
 #include <QtTest>
 
 #include "backend.h"
+#include "singleinstance.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -207,6 +208,18 @@ private slots:
         QCOMPARE(backend.downloadsFolder(), QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
         QVERIFY(!backend.profileFolder().isEmpty());
         QCOMPARE(backend.profileFolder(), QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/relay");
+    }
+
+    // A second launch, from the launcher or a notification, must reach the
+    // process that already holds the login instead of starting another one.
+    void aSecondLaunchFindsTheRunningInstance() {
+        const QString name = "relay-tests-" + QString::number(QCoreApplication::applicationPid());
+        SingleInstance owner(name);
+        QVERIFY(owner.acquire());
+        QSignalSpy shown(&owner, &SingleInstance::showRequested);
+        SingleInstance second(name);
+        QVERIFY(!second.acquire());
+        QTRY_COMPARE(shown.count(), 1);
     }
 
     void themeFallsBack() {
@@ -451,6 +464,11 @@ private slots:
         QTRY_VERIFY(help->property("opened").toBool());
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!help->property("visible").toBool());
+
+        // Closing hides the window and keeps the process (and its page) alive,
+        // which is what makes the next launch instant.
+        QTest::keyClick(window, Qt::Key_W, Qt::ControlModifier);
+        QTRY_VERIFY(!window->isVisible());
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);

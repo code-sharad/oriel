@@ -13,6 +13,9 @@ Relay is not made by, or affiliated with, WhatsApp or Meta.
 
 - **Stays signed in.** The WhatsApp session is kept in a profile of its own,
   like a browser's, so the phone only has to scan the code once.
+- **Stays ready.** Closing the window hides Relay instead of quitting. The
+  page, login, and connection stay warm, so the next launch from the app
+  launcher is instant. Use `Ctrl+Q` when you really want to quit.
 - **Native notifications.** A message shows up through the desktop's
   notification daemon; clicking it brings Relay forward and opens the
   conversation.
@@ -34,7 +37,7 @@ Relay is not made by, or affiliated with, WhatsApp or Meta.
 | `Ctrl++` or `Ctrl+=` | Zoom in |
 | `Ctrl+-` | Zoom out |
 | `Ctrl+0` | Reset zoom |
-| `Ctrl+W` | Close the window |
+| `Ctrl+W` | Hide the window (Relay keeps running) |
 | `Ctrl+Q` | Quit |
 
 ## Install
@@ -48,6 +51,9 @@ cmake --install build --prefix ~/.local
 
 It then appears in the app launcher as **Relay**. Run the install again after
 a change to update the copy there.
+
+Closing the window leaves Relay running in the background. Launching it again
+from the app launcher brings the same window back instantly; `Ctrl+Q` quits.
 
 ## Build and test
 
@@ -74,6 +80,8 @@ Nothing is sent anywhere except to WhatsApp itself.
 
 - Relay is WhatsApp Web in a window, not a new client: your phone must stay
   linked, and message history stays on the phone.
+- While the window is hidden, the Chromium page stays in memory (roughly
+  300–400 MB) so that reopening and notifications are instant.
 - Voice and video calls use the page's WebRTC, so they need a microphone and
   camera. Relay asks for those only for WhatsApp's own pages.
 - WhatsApp can change the web page at any time. When it does, Relay may need an
