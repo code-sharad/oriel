@@ -1,0 +1,80 @@
+# Relay
+
+![Relay showing the WhatsApp Web login screen](docs/relay.png)
+
+WhatsApp Web in a native window on Omarchy. Relay is a small Qt Quick window
+around what you already use in a browser: it keeps its own WhatsApp login,
+turns messages into desktop notifications, and follows the desktop's theme
+and language.
+
+Relay is not made by, or affiliated with, WhatsApp or Meta.
+
+## What it does
+
+- **Stays signed in.** The WhatsApp session is kept in a profile of its own,
+  like a browser's, so the phone only has to scan the code once.
+- **Native notifications.** A message shows up through the desktop's
+  notification daemon; clicking it brings Relay forward and opens the
+  conversation.
+- **Downloads where they belong.** Files go to your Downloads folder, and the
+  window tells you when one has finished.
+- **Links leave the window.** WhatsApp's own pages stay inside Relay; anything
+  else opens in your default browser.
+- **Follows Omarchy.** Colors, corners, and language come live from the current
+  theme and the language picked under Setup > Region > Language. The window
+  title carries WhatsApp's unread count.
+
+## Shortcuts
+
+| Key | Action |
+| --- | --- |
+| `F1` or `Ctrl+?` | Show or hide the shortcuts |
+| `Ctrl+R` | Reload |
+| `Ctrl+Shift+R` | Reload without cache |
+| `Ctrl++` or `Ctrl+=` | Zoom in |
+| `Ctrl+-` | Zoom out |
+| `Ctrl+0` | Reset zoom |
+| `Ctrl+W` | Close the window |
+| `Ctrl+Q` | Quit |
+
+## Install
+
+Relay is not packaged yet. Build it and install it for your user:
+
+```sh
+cmake -B build
+cmake --install build --prefix ~/.local
+```
+
+It then appears in the app launcher as **Relay**. Run the install again after
+a change to update the copy there.
+
+## Build and test
+
+Everything needed is part of Omarchy except Qt WebEngine:
+
+```sh
+bin/build
+bin/test
+```
+
+`bin/test` runs the window offscreen with the web view switched off, so it
+needs no network, no Chromium, and no display.
+
+## Where your data lives
+
+- Login, cookies, and cache: `~/.local/share/relay`
+- The one setting, whether the first-run hint was dismissed:
+  `~/.config/relay/relay.conf`
+- Downloads: `~/Downloads`
+
+Nothing is sent anywhere except to WhatsApp itself.
+
+## Limitations
+
+- Relay is WhatsApp Web in a window, not a new client: your phone must stay
+  linked, and message history stays on the phone.
+- Voice and video calls use the page's WebRTC, so they need a microphone and
+  camera. Relay asks for those only for WhatsApp's own pages.
+- WhatsApp can change the web page at any time. When it does, Relay may need an
+  update.

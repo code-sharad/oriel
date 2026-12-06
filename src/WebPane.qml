@@ -1,0 +1,219 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtWebEngine
+
+// The Chromium view WhatsApp Web runs in. Everything native (theme, shortcuts,
+// notifications, downloads, link routing) is around it; this file is the only
+// one that needs QtWebEngine, and the window test never loads it.
+Item {
+    id: pane
+
+    readonly property string pageTitle: pane.view ? pane.view.title : ""
+    readonly property bool loading: pane.view ? pane.view.loading : false
+    readonly property int loadProgress: pane.view ? pane.view.loadProgress : 0
+    readonly property bool failed: failure.length > 0
+    property bool loadedOnce: false
+    property string failure: ""
+    property var profile: null
+    property var view: null
+
+    // The window takes the real full screen while a video or a photo is open,
+    // and gives the screen back when the page is done with it.
+    signal fullScreenRequested(bool on)
+    // A notification was clicked: bring the window forward before the page
+    // opens the conversation.
+    signal activated()
+
+    property int notificationSeq: 0
+    property var liveNotifications: ({})
+
+    function reload() { if (pane.view) pane.view.reload() }
+    function reloadWithoutCache() { if (pane.view) pane.view.reloadAndBypassCache() }
+    function zoomIn() { if (pane.view) pane.view.zoomFactor = Math.min(pane.view.zoomFactor + 0.1, 3.0) }
+    function zoomOut() { if (pane.view) pane.view.zoomFactor = Math.max(pane.view.zoomFactor - 0.1, 0.5) }
+    function resetZoom() { if (pane.view) pane.view.zoomFactor = 1.0 }
+
+    // Qt 6.9 and later create a profile from a prototype, and only once it is
+    // complete: an early instance() is null, and a profile created with the old
+    // WebEngineProfile type is incognito, which WhatsApp refuses to log into.
+    WebEngineProfilePrototype {
+        id: profilePrototype
+        storageName: "relay"
+        persistentStoragePath: backend.profileFolder() + "/storage"
+        cachePath: backend.profileFolder() + "/cache"
+        // WhatsApp keeps the login in cookies and IndexedDB, so both must
+        // survive a restart like they do in a browser.
+        persistentCookiesPolicy: WebEngineProfile.ForcePersistentCookies
+        httpCacheType: WebEngineProfile.DiskHttpCache
+    }
+
+    function showNotification(notification) {
+        // A tag names the conversation; without one, every message gets its
+        // own key so a click can still be routed back.
+        const key = notification.tag.length > 0 ? notification.tag : "relay-" + (++pane.notificationSeq)
+        pane.liveNotifications[key] = notification
+        notification.closed.connect(function() {
+            delete pane.liveNotifications[key]
+        })
+        notification.show()
+        backend.notify(notification.title, notification.message, key)
+    }
+
+    function downloadRequested(download) {
+        download.downloadDirectory = backend.downloadsFolder()
+        download.accept()
+    }
+
+    function downloadFinished(download) {
+        if (download.state === WebEngineDownloadRequest.DownloadCompleted)
+            backend.notify(qsTr("Download finished"), download.downloadFileName, "")
+    }
+
+    // The view is made here, not written in place, so it is created after the
+    // profile exists rather than with a profile that is still being set up.
+    Loader {
+        id: viewLoader
+        anchors.fill: parent
+    }
+
+    Component {
+        id: viewComponent
+
+        WebEngineView {
+            id: webView
+            anchors.fill: parent
+            profile: pane.profile
+            backgroundColor: theme.background
+
+            onLoadingChanged: function(info) {
+                if (info.status === WebEngineView.LoadStartedStatus) {
+                    pane.failure = ""
+                } else if (info.status === WebEngineView.LoadFailedStatus) {
+                    pane.failure = info.errorString
+                } else if (info.status === WebEngineView.LoadSucceededStatus) {
+                    pane.loadedOnce = true
+                }
+            }
+
+            onRenderProcessTerminated: function(status, code) {
+                pane.failure = qsTr("The WhatsApp page stopped unexpectedly.")
+            }
+
+            onPermissionRequested: function(request) {
+                const internal = backend.isWhatsAppUrl(request.origin)
+                const media = request.permissionType === WebEnginePermission.PermissionType.MediaAudioCapture
+                           || request.permissionType === WebEnginePermission.PermissionType.MediaVideoCapture
+                           || request.permissionType === WebEnginePermission.PermissionType.MediaAudioVideoCapture
+                if (internal && (media || request.permissionType === WebEnginePermission.PermissionType.Notifications))
+                    request.grant()
+                else
+                    request.deny()
+            }
+
+            onNewWindowRequested: function(request) {
+                if (backend.isWhatsAppUrl(request.requestedUrl))
+                    request.openIn(webView)
+                else
+                    backend.openExternal(request.requestedUrl.toString())
+            }
+
+            onFullScreenRequested: function(request) {
+                request.accept()
+                pane.fullScreenRequested(request.toggleOn)
+            }
+
+            onContextMenuRequested: function(request) {
+                contextMenu.request = request
+                contextMenu.popup()
+            }
+        }
+    }
+
+    // A native menu instead of Chromium's own, with the actions WhatsApp Web
+    // actually offers and the browser-level ones this window adds.
+    Menu {
+        id: contextMenu
+        property var request: null
+
+        MenuItem {
+            text: qsTr("Copy")
+            enabled: contextMenu.request !== null && contextMenu.request.selectedText.length > 0
+            onTriggered: pane.view.triggerWebAction(WebEngineView.Copy)
+        }
+        MenuItem {
+            text: qsTr("Paste")
+            enabled: contextMenu.request !== null && contextMenu.request.isContentEditable
+            onTriggered: pane.view.triggerWebAction(WebEngineView.Paste)
+        }
+        MenuItem {
+            text: qsTr("Select all")
+            enabled: contextMenu.request !== null && contextMenu.request.isContentEditable
+            onTriggered: pane.view.triggerWebAction(WebEngineView.SelectAll)
+        }
+        MenuSeparator {}
+        MenuItem {
+            text: qsTr("Copy link")
+            visible: contextMenu.request !== null && contextMenu.request.linkUrl.toString().length > 0
+            onTriggered: pane.view.triggerWebAction(WebEngineView.CopyLinkToClipboard)
+        }
+        MenuItem {
+            text: qsTr("Open link in browser")
+            visible: contextMenu.request !== null
+                     && contextMenu.request.linkUrl.toString().length > 0
+                     && !backend.isWhatsAppUrl(contextMenu.request.linkUrl)
+            onTriggered: backend.openExternal(contextMenu.request.linkUrl.toString())
+        }
+        MenuSeparator {}
+        MenuItem {
+            text: qsTr("Reload")
+            onTriggered: pane.reload()
+        }
+        MenuItem {
+            text: qsTr("Reset zoom")
+            onTriggered: pane.resetZoom()
+        }
+    }
+
+    Connections {
+        target: backend
+
+        function onNotificationClicked(tag) {
+            const notification = pane.liveNotifications[tag]
+            if (!notification)
+                return
+            delete pane.liveNotifications[tag]
+            pane.activated()
+            notification.click()
+        }
+
+        function onNotificationClosed(tag) {
+            const notification = pane.liveNotifications[tag]
+            if (!notification)
+                return
+            delete pane.liveNotifications[tag]
+            notification.close()
+        }
+    }
+
+    // Started once the profile exists and its user agent is adjusted, so the
+    // first request already looks like a browser WhatsApp knows.
+    Component.onCompleted: {
+        const p = profilePrototype.instance()
+        if (!p) {
+            pane.failure = qsTr("Relay couldn't open its WhatsApp profile.")
+            return
+        }
+        pane.profile = p
+        p.downloadPath = backend.downloadsFolder()
+        // WhatsApp's browser check is happier with a plain Chrome. Chromium
+        // itself still identifies honestly in the parts that matter.
+        p.httpUserAgent = p.httpUserAgent.replace(/ QtWebEngine\/[0-9.]+/, "")
+        p.presentNotification.connect(pane.showNotification)
+        p.downloadRequested.connect(pane.downloadRequested)
+        p.downloadFinished.connect(pane.downloadFinished)
+        viewLoader.sourceComponent = viewComponent
+        pane.view = viewLoader.item
+        pane.view.url = "https://web.whatsapp.com/"
+    }
+}

@@ -1,0 +1,43 @@
+cmake_minimum_required(VERSION 3.21)
+project(relay LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+# WebEngineQuick is the Chromium this app puts WhatsApp Web in. It is linked
+# into the app only: the tests drive the window with the web view switched
+# off, so a test run needs no network, no Chromium, and no display.
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 DBus WebEngineQuick Test)
+
+# Everything but main.cpp, shared by the app and the tests, so each source
+# compiles once and a new file in src/ needs no line here.
+file(GLOB relay_sources CONFIGURE_DEPENDS src/*.cpp src/*.h)
+list(REMOVE_ITEM relay_sources ${CMAKE_SOURCE_DIR}/src/main.cpp)
+add_library(relay_core STATIC ${relay_sources})
+target_include_directories(relay_core PUBLIC src)
+target_link_libraries(relay_core PUBLIC
+  Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus)
+target_compile_options(relay_core PUBLIC -Wall -Wextra)
+
+add_executable(relay src/main.cpp src/resources.qrc)
+target_link_libraries(relay PRIVATE relay_core Qt6::WebEngineQuick)
+
+# The tests load the real Main.qml, so they carry the resources too.
+enable_testing()
+add_executable(relay_tests tests/relay_tests.cpp src/resources.qrc)
+target_link_libraries(relay_tests PRIVATE relay_core Qt6::Test)
+add_test(NAME relay_tests COMMAND relay_tests)
+set_tests_properties(relay_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+
+# `cmake --install build --prefix ~/.local` puts the app in the launcher
+# before it is packaged; a package installs the same files under /usr.
+include(GNUInstallDirs)
+install(TARGETS relay RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES share/relay.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES share/relay.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/relay)

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Relay
+Name[da]=Relay
+Comment=WhatsApp Web in a native window
+Comment[da]=WhatsApp Web i et rigtigt vindue
+Exec=relay
+Icon=relay
+Terminal=false
+Categories=Network;InstantMessaging;
+Keywords=whatsapp;chat;messages;messaging;
+StartupWMClass=relay
