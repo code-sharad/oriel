@@ -213,6 +213,8 @@ Item {
             if (!notification)
                 return
             delete pane.liveNotifications[tag]
+            // The others were seen too, now that Relay is coming forward.
+            backend.clearNotifications()
             pane.activated()
             notification.click()
         }

@@ -66,6 +66,10 @@ public:
     // The tray's Reload, so the window does not have to be in front first.
     Q_INVOKABLE void requestReload();
 
+    // Opening Relay means the toasts have been seen: close them on the
+    // desktop and let the page know they were dismissed.
+    Q_INVOKABLE void clearNotifications();
+
     // WhatsApp puts "(3)" in front of its title while three chats wait.
     static int unreadCount(const QString &title);
 
@@ -94,7 +98,9 @@ private:
     QSet<QString> m_mutedTags;
     QDateTime m_mutedUntil;
     QTimer m_muteTimeout;
+    QString m_dismissCommand;
     QHash<uint, QString> m_tagsById;
     QHash<QString, uint> m_idsByTag;
     QHash<uint, QString> m_pathsById;
+    QHash<uint, QString> m_summariesById;
 };

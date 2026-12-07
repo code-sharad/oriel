@@ -6,6 +6,7 @@
 #include <QDBusPendingReply>
 #include <QDesktopServices>
 #include <QFileInfo>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QStandardPaths>
 
@@ -44,6 +45,17 @@ Backend::Backend(const QString &settingsFile, QObject *parent)
         m_mutedUntil = {};
         emit mutedChanged();
     });
+
+    // Omarchy's shell is the notification daemon here, and it keeps a card on
+    // screen after CloseNotification; its own command dismisses by summary.
+    // Elsewhere the freedesktop call is the one that works, and this stays
+    // empty.
+    m_dismissCommand = QStandardPaths::findExecutable(QStringLiteral("omarchy-notification-dismiss"));
+    if (m_dismissCommand.isEmpty()) {
+        const QString installed = QStringLiteral("/usr/share/omarchy/bin/omarchy-notification-dismiss");
+        if (QFileInfo(installed).isExecutable())
+            m_dismissCommand = installed;
+    }
 }
 
 bool Backend::hintDismissed() const {
@@ -154,6 +166,47 @@ void Backend::requestReload() {
     emit reloadRequested();
 }
 
+void Backend::clearNotifications() {
+    if (m_tagsById.isEmpty() && m_pathsById.isEmpty() && m_summariesById.isEmpty())
+        return;
+
+    // Copy first: closing a toast can make the daemon report it back, and the
+    // slots clear these maps as they go.
+    const QHash<uint, QString> tags = m_tagsById;
+    const QHash<uint, QString> summaries = m_summariesById;
+    QSet<uint> ids;
+    for (auto it = tags.constBegin(); it != tags.constEnd(); ++it)
+        ids.insert(it.key());
+    for (auto it = m_pathsById.constBegin(); it != m_pathsById.constEnd(); ++it)
+        ids.insert(it.key());
+    for (auto it = summaries.constBegin(); it != summaries.constEnd(); ++it)
+        ids.insert(it.key());
+    m_tagsById.clear();
+    m_idsByTag.clear();
+    m_pathsById.clear();
+    m_summariesById.clear();
+
+    for (const uint id : ids)
+        closeNotification(id);
+
+    // Freedesktop's CloseNotification is what other daemons honour. The
+    // Omarchy shell keeps its card on screen and lets a sender take it back
+    // only by summary, which is how its own notifications command does it.
+    // The summary is a web page's text, so it goes in as one argv element,
+    // never through a shell.
+    QSet<QString> dismissed;
+    for (auto it = summaries.constBegin(); it != summaries.constEnd(); ++it) {
+        const QString &summary = it.value();
+        if (m_dismissCommand.isEmpty() || summary.isEmpty() || dismissed.contains(summary))
+            continue;
+        dismissed.insert(summary);
+        QProcess::startDetached(m_dismissCommand, {summary});
+    }
+
+    for (const QString &tag : tags)
+        emit notificationClosed(tag);
+}
+
 int Backend::unreadCount(const QString &title) {
     static const QRegularExpression unread(QStringLiteral("^\\s*\\((\\d+)\\)"));
     const QRegularExpressionMatch match = unread.match(title);
@@ -176,12 +229,13 @@ void Backend::send(const QString &title, const QString &message, const QStringLi
     // notification, which is a round trip before the toast is even sent.
     auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this,
-            [this, tag, path](QDBusPendingCallWatcher *done) {
+            [this, tag, path, title](QDBusPendingCallWatcher *done) {
         done->deleteLater();
         const QDBusPendingReply<uint> reply = *done;
         if (reply.isError())
             return;
         const uint id = reply.value();
+        m_summariesById.insert(id, title);
         if (!tag.isEmpty()) {
             // A replacement may come back with a new id; the old one must not
             // keep routing actions to this conversation.
@@ -208,6 +262,7 @@ void Backend::closeNotification(uint id) {
 void Backend::handleActionInvoked(uint id, const QString &action) {
     const QString tag = m_tagsById.take(id);
     const QString path = m_pathsById.take(id);
+    m_summariesById.remove(id);
     // The id may already belong to a newer toast for the same conversation.
     if (!tag.isEmpty() && m_idsByTag.value(tag) == id)
         m_idsByTag.remove(tag);
@@ -238,6 +293,7 @@ void Backend::handleNotificationClosed(uint id, uint reason) {
     Q_UNUSED(reason)
     const QString tag = m_tagsById.take(id);
     m_pathsById.remove(id);
+    m_summariesById.remove(id);
     if (tag.isEmpty())
         return;
     if (m_idsByTag.value(tag) == id)

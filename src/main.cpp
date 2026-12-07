@@ -118,8 +118,10 @@ int main(int argc, char *argv[]) {
     if (engine.rootObjects().isEmpty())
         return 1;
 
-    // The launcher and tray both bring the existing window forward.
-    const auto showWindow = [&engine] {
+    // The launcher and tray both bring the existing window forward. Opening
+    // Relay also means its toasts have been seen, so none are left behind.
+    const auto showWindow = [&engine, &backend] {
+        backend.clearNotifications();
         if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst())) {
             window->show();
             window->requestActivate();

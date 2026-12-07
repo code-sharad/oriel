@@ -17,10 +17,14 @@ Relay is not made by, or affiliated with, WhatsApp or Meta.
   page, login, and connection stay warm, so the next launch from the app
   launcher is instant. Use `Ctrl+Q` when you really want to quit.
 - **Native notifications.** A message shows up through the desktop's
-  notification daemon; clicking it brings Relay forward and opens the
-  conversation.
-- **Downloads where they belong.** Files go to your Downloads folder, and the
-  window tells you when one has finished.
+  notification daemon with the sender's picture; clicking it brings Relay
+  forward and opens the conversation. The toast also offers **Mark read** and
+  **Mute chat**.
+- **A tray that knows the count.** The tray icon carries WhatsApp's unread
+  count in the theme's accent, and its menu opens Relay, reloads the page,
+  silences messages for an hour, or quits.
+- **Downloads where they belong.** Files go to your Downloads folder, and a
+  toast opens one or shows it in the file manager.
 - **Links leave the window.** WhatsApp's own pages stay inside Relay; anything
   else opens in your default browser.
 - **Follows Omarchy.** Colors, corners, and language come live from the current
