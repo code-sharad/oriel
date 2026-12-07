@@ -111,13 +111,25 @@ QUrl Backend::webWhatsAppUrl(const QString &argument) {
     const QString scheme = url.scheme().toLower();
     const QString host = url.host().toLower();
 
-    // whatsapp://send?phone=… is the only scheme form with a web equivalent.
+    // whatsapp://send?phone=… and whatsapp://chat?code=… are the two scheme
+    // forms with a web equivalent.
     if (scheme == QLatin1String("whatsapp")) {
-        if (host != QLatin1String("send"))
-            return {};
-        QUrl web(QStringLiteral("https://web.whatsapp.com/send"));
-        web.setQuery(QUrlQuery(url));
-        return web;
+        if (host == QLatin1String("send")) {
+            QUrl web(QStringLiteral("https://web.whatsapp.com/send"));
+            web.setQuery(QUrlQuery(url));
+            return web;
+        }
+        if (host == QLatin1String("chat")) {
+            const QString code = QUrlQuery(url).queryItemValue(QStringLiteral("code"));
+            if (code.isEmpty())
+                return {};
+            QUrl web(QStringLiteral("https://web.whatsapp.com/accept"));
+            QUrlQuery query;
+            query.addQueryItem(QStringLiteral("code"), code);
+            web.setQuery(query);
+            return web;
+        }
+        return {};
     }
     if (scheme != QLatin1String("https") && scheme != QLatin1String("http"))
         return {};
@@ -140,6 +152,20 @@ QUrl Backend::webWhatsAppUrl(const QString &argument) {
     if (host == QLatin1String("api.whatsapp.com") && url.path() == QLatin1String("/send")) {
         QUrl web(QStringLiteral("https://web.whatsapp.com/send"));
         web.setQuery(QUrlQuery(url));
+        return web;
+    }
+    // A group or community invite page is a code; WhatsApp Web accepts it
+    // directly, without the intermediate site the browser would show.
+    if (host == QLatin1String("chat.whatsapp.com")) {
+        QString code = url.path().mid(1);
+        while (code.endsWith('/'))
+            code.chop(1);
+        if (code.isEmpty())
+            return {};
+        QUrl web(QStringLiteral("https://web.whatsapp.com/accept"));
+        QUrlQuery query;
+        query.addQueryItem(QStringLiteral("code"), code);
+        web.setQuery(query);
         return web;
     }
     return isWhatsAppHost(url) ? url : QUrl();

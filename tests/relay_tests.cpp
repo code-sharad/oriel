@@ -291,6 +291,18 @@ private slots:
                  QString("web.whatsapp.com"));
         QCOMPARE(Backend::webWhatsAppUrl("https://web.whatsapp.com/").toString(),
                  QString("https://web.whatsapp.com/"));
+
+        // Group and community invites are a code for WhatsApp Web's accept
+        // page, whether they arrive as a link or the app scheme.
+        QCOMPARE(Backend::webWhatsAppUrl("https://chat.whatsapp.com/ABC123").toString(),
+                 QString("https://web.whatsapp.com/accept?code=ABC123"));
+        QCOMPARE(Backend::webWhatsAppUrl("https://chat.whatsapp.com/ABC123/").toString(),
+                 QString("https://web.whatsapp.com/accept?code=ABC123"));
+        QCOMPARE(Backend::webWhatsAppUrl("whatsapp://chat?code=ABC123").toString(),
+                 QString("https://web.whatsapp.com/accept?code=ABC123"));
+        QVERIFY(!Backend::webWhatsAppUrl("https://chat.whatsapp.com/").isValid());
+        QVERIFY(!Backend::webWhatsAppUrl("whatsapp://chat").isValid());
+
         QVERIFY(!Backend::webWhatsAppUrl("https://example.com/").isValid());
         QVERIFY(!Backend::webWhatsAppUrl("whatsapp://call?phone=9").isValid());
         QVERIFY(!Backend::webWhatsAppUrl("wa.me/1234").isValid());
