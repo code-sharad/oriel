@@ -25,6 +25,20 @@
 #include "translator.h"
 
 int main(int argc, char *argv[]) {
+    // WhatsApp Web's calls gate on SharedArrayBuffer, which Chromium exposes
+    // only to cross-origin-isolated pages. WhatsApp serves COOP:
+    // same-origin-allow-popups, which does not isolate the page, so the
+    // buffer stays undefined and WhatsApp calls the browser unsupported.
+    // The feature flag enables it for this app's single site; every other
+    // link leaves for the user's browser. Flags set by the user are kept.
+    QByteArray chromiumFlags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
+    if (!chromiumFlags.contains("SharedArrayBuffer")) {
+        if (!chromiumFlags.isEmpty())
+            chromiumFlags += ' ';
+        chromiumFlags += "--enable-features=SharedArrayBuffer";
+        qputenv("QTWEBENGINE_CHROMIUM_FLAGS", chromiumFlags);
+    }
+
     // Documents and settings share a name, so the profile under
     // ~/.local/share/relay and the launcher entry under /usr/share agree.
     QCoreApplication::setApplicationName("relay");

@@ -28,6 +28,9 @@ Relay is not made by, or affiliated with, WhatsApp or Meta.
   for an hour, or quits.
 - **Screen sharing in calls.** The call's share button lists your screens and
   windows in Relay, drawn in the theme's colors.
+- **Calls work.** Voice and video calls run in the page. Relay switches on the
+  browser feature WhatsApp's call check asks for, which Chromium leaves off
+  for a page WhatsApp has not cross-origin isolated.
 - **Downloads where they belong.** Files go to your Downloads folder, and a
   toast opens one or shows it in the file manager.
 - **Links leave the window.** WhatsApp's own pages stay inside Relay; anything
