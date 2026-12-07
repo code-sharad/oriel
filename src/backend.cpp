@@ -1,16 +1,22 @@
 #include "backend.h"
 
 #include <QDBusConnection>
-#include <QDBusInterface>
+#include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDesktopServices>
+#include <QFileInfo>
 #include <QStandardPaths>
 
 namespace {
 const QString kNotificationsService = QStringLiteral("org.freedesktop.Notifications");
 const QString kNotificationsPath = QStringLiteral("/org/freedesktop/Notifications");
 const QString kNotificationsInterface = QStringLiteral("org.freedesktop.Notifications");
+
+// The action the daemon runs for a plain click, on every notification.
+const QString kDefaultAction = QStringLiteral("default");
+// How long a toast stays up, in milliseconds.
+const int kExpiry = 6000;
 } // namespace
 
 // The settings live under ~/.config/relay unless a test hands over its own.
@@ -24,9 +30,9 @@ Backend::Backend(const QString &settingsFile, QObject *parent)
     // slots rather than relying on the service name.
     QDBusConnection bus = QDBusConnection::sessionBus();
     bus.connect(kNotificationsService, kNotificationsPath, kNotificationsInterface, "ActionInvoked", this,
-                SLOT(notificationActionInvoked(uint, QString)));
+                SLOT(handleActionInvoked(uint, QString)));
     bus.connect(kNotificationsService, kNotificationsPath, kNotificationsInterface, "NotificationClosed", this,
-                SLOT(notificationWasClosed(uint, uint)));
+                SLOT(handleNotificationClosed(uint, uint)));
 }
 
 bool Backend::hintDismissed() const {
@@ -73,51 +79,128 @@ QString Backend::profileFolder() const {
     return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/relay";
 }
 
-void Backend::notify(const QString &title, const QString &message, const QString &tag,
-                     const QString &iconPath) {
-    QDBusInterface notifications(kNotificationsService, kNotificationsPath, kNotificationsInterface,
-                                 QDBusConnection::sessionBus(), this);
-    if (!notifications.isValid())
+void Backend::notifyMessage(const QString &title, const QString &message, const QString &tag,
+                            const QString &iconPath) {
+    if (m_mutedTags.contains(tag))
         return;
-
-    // A tag names the conversation, so a second message replaces the first
-    // notification instead of stacking another one beside it.
-    const uint replaces = m_idsByTag.value(tag, 0);
+    // "default" is the card click; the daemon runs it when the toast is
+    // clicked. The other two become buttons on the toast.
+    const QStringList actions{
+        kDefaultAction, tr("Open"),
+        QStringLiteral("read"), tr("Mark read"),
+        QStringLiteral("mute"), tr("Mute chat"),
+    };
     const QVariantMap hints{
         {"desktop-entry", QStringLiteral("relay")},
         {"category", QStringLiteral("im.received")},
         {"image-path", iconPath.isEmpty() ? QStringLiteral("relay") : iconPath},
     };
-    QDBusPendingCall call = notifications.asyncCall("Notify", QStringLiteral("Relay"), replaces,
-                                                    QStringLiteral("relay"), title, message,
-                                                    QStringList{QStringLiteral("default"), tr("Open")},
-                                                    hints, 6000);
-    auto *watcher = new QDBusPendingCallWatcher(call, this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, tag](QDBusPendingCallWatcher *done) {
+    send(title, message, actions, hints, m_idsByTag.value(tag, 0), tag, {});
+}
+
+void Backend::notifyDownload(const QString &title, const QString &fileName, const QString &filePath) {
+    const QStringList actions{
+        kDefaultAction, tr("Open"),
+        QStringLiteral("folder"), tr("Show in folder"),
+    };
+    const QVariantMap hints{
+        {"desktop-entry", QStringLiteral("relay")},
+        {"category", QStringLiteral("transfer.complete")},
+        {"image-path", QStringLiteral("relay")},
+    };
+    send(title, fileName, actions, hints, 0, {}, filePath);
+}
+
+void Backend::muteConversation(const QString &tag) {
+    if (!tag.isEmpty())
+        m_mutedTags.insert(tag);
+}
+
+void Backend::unmuteConversations() {
+    m_mutedTags.clear();
+}
+
+bool Backend::hasMutedConversations() const {
+    return !m_mutedTags.isEmpty();
+}
+
+void Backend::send(const QString &title, const QString &message, const QStringList &actions,
+                   const QVariantMap &hints, uint replaces, const QString &tag,
+                   const QString &path) {
+    QDBusMessage call = QDBusMessage::createMethodCall(
+        kNotificationsService, kNotificationsPath, kNotificationsInterface, QStringLiteral("Notify"));
+    call << QStringLiteral("Relay") << replaces << QStringLiteral("relay")
+         << title << message << actions << QVariant::fromValue(hints) << kExpiry;
+
+    // No interface object: its isValid() introspects the daemon on every
+    // notification, which is a round trip before the toast is even sent.
+    auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this, tag, path](QDBusPendingCallWatcher *done) {
         done->deleteLater();
         const QDBusPendingReply<uint> reply = *done;
-        if (reply.isError() || tag.isEmpty())
+        if (reply.isError())
             return;
         const uint id = reply.value();
-        m_idsByTag.insert(tag, id);
-        m_tagsById.insert(id, tag);
+        if (!tag.isEmpty()) {
+            // A replacement may come back with a new id; the old one must not
+            // keep routing actions to this conversation.
+            if (const uint old = m_idsByTag.value(tag, 0); old != 0 && old != id) {
+                m_tagsById.remove(old);
+                m_pathsById.remove(old);
+            }
+            m_idsByTag.insert(tag, id);
+            m_tagsById.insert(id, tag);
+        }
+        if (!path.isEmpty())
+            m_pathsById.insert(id, path);
     });
 }
 
-void Backend::notificationActionInvoked(uint id, const QString &action) {
-    Q_UNUSED(action)
-    const QString tag = m_tagsById.take(id);
-    if (tag.isEmpty())
-        return;
-    m_idsByTag.remove(tag);
-    emit notificationClicked(tag);
+void Backend::closeNotification(uint id) {
+    QDBusMessage call = QDBusMessage::createMethodCall(
+        kNotificationsService, kNotificationsPath, kNotificationsInterface,
+        QStringLiteral("CloseNotification"));
+    call << id;
+    QDBusConnection::sessionBus().asyncCall(call);
 }
 
-void Backend::notificationWasClosed(uint id, uint reason) {
-    Q_UNUSED(reason)
+void Backend::handleActionInvoked(uint id, const QString &action) {
     const QString tag = m_tagsById.take(id);
+    const QString path = m_pathsById.take(id);
+    // The id may already belong to a newer toast for the same conversation.
+    if (!tag.isEmpty() && m_idsByTag.value(tag) == id)
+        m_idsByTag.remove(tag);
+
+    if (!path.isEmpty()) {
+        const QFileInfo file(path);
+        if (action == kDefaultAction || action == QStringLiteral("open")) {
+            // A file removed since the toast went up: its folder is still the
+            // closest thing the click can open.
+            QDesktopServices::openUrl(QUrl::fromLocalFile(file.exists() ? path : file.absolutePath()));
+        } else if (action == QStringLiteral("folder")) {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(file.absolutePath()));
+        }
+        return;
+    }
     if (tag.isEmpty())
         return;
-    m_idsByTag.remove(tag);
+    if (action == kDefaultAction) {
+        emit notificationClicked(tag);
+        return;
+    }
+    // A sender action does not close the toast on every daemon, so ask.
+    closeNotification(id);
+    emit notificationActionInvoked(tag, action);
+}
+
+void Backend::handleNotificationClosed(uint id, uint reason) {
+    Q_UNUSED(reason)
+    const QString tag = m_tagsById.take(id);
+    m_pathsById.remove(id);
+    if (tag.isEmpty())
+        return;
+    if (m_idsByTag.value(tag) == id)
+        m_idsByTag.remove(tag);
     emit notificationClosed(tag);
 }

@@ -234,6 +234,21 @@ private slots:
         QTRY_COMPARE(shown.count(), 1);
     }
 
+    // A chat muted from a notification stays muted until Relay quits, so the
+    // state never leaks into a later session or a settings file.
+    void mutedConversationsLastForTheSession() {
+        QTemporaryDir dir;
+        Backend backend(dir.filePath("settings.ini"));
+        QVERIFY(!backend.hasMutedConversations());
+        backend.muteConversation("");
+        QVERIFY(!backend.hasMutedConversations());
+        backend.muteConversation("chat");
+        backend.muteConversation("chat");
+        QVERIFY(backend.hasMutedConversations());
+        backend.unmuteConversations();
+        QVERIFY(!backend.hasMutedConversations());
+    }
+
     void themeFallsBack() {
         QTemporaryDir dir;
         Theme theme(dir.path());

@@ -2,13 +2,16 @@
 
 #include <QHash>
 #include <QObject>
+#include <QSet>
 #include <QSettings>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
+#include <QVariantMap>
 
 // Relay's state outside the web page: the first-run hint, the web view switch
-// the tests turn off, external links, and the bridge from a web notification
-// to the desktop's notification daemon.
+// the tests turn off, external links, and the bridge between a web
+// notification and the desktop's notification daemon.
 class Backend : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool hintDismissed READ hintDismissed NOTIFY hintDismissedChanged)
@@ -35,26 +38,45 @@ public:
     // The Chromium profile (login, local storage, cache) lives here.
     Q_INVOKABLE QString profileFolder() const;
 
-    // The page notified; show it through org.freedesktop.Notifications and
-    // report back when the user clicks or dismisses it, so the page learns.
-    // iconPath is an image file the desktop can draw; empty means the app's
-    // own icon.
-    Q_INVOKABLE void notify(const QString &title, const QString &message, const QString &tag,
-                            const QString &iconPath);
+    // A message notification. The tag names the conversation, so a newer
+    // message replaces its toast; iconPath is an image file the desktop can
+    // draw, or empty for the app's own icon. A muted conversation is kept off
+    // the desktop entirely.
+    Q_INVOKABLE void notifyMessage(const QString &title, const QString &message,
+                                   const QString &tag, const QString &iconPath);
+    // A finished download: clicking its toast opens the file, and a button
+    // reveals it in the file manager.
+    Q_INVOKABLE void notifyDownload(const QString &title, const QString &fileName,
+                                    const QString &filePath);
+
+    // Conversations muted from a notification's action button. A mute lasts
+    // for the session: it is about the noise now, not a setting to manage.
+    Q_INVOKABLE void muteConversation(const QString &tag);
+    Q_INVOKABLE void unmuteConversations();
+    Q_INVOKABLE bool hasMutedConversations() const;
 
 signals:
     void hintDismissedChanged();
     void webEnabledChanged();
     void notificationClicked(const QString &tag);
+    void notificationActionInvoked(const QString &tag, const QString &action);
     void notificationClosed(const QString &tag);
 
 private slots:
-    void notificationActionInvoked(uint id, const QString &action);
-    void notificationWasClosed(uint id, uint reason);
+    void handleActionInvoked(uint id, const QString &action);
+    void handleNotificationClosed(uint id, uint reason);
 
 private:
+    // The one place a notification is sent. `tag` routes a message action
+    // back to its conversation; `path` is the file a download toast acts on.
+    void send(const QString &title, const QString &message, const QStringList &actions,
+              const QVariantMap &hints, uint replaces, const QString &tag, const QString &path);
+    void closeNotification(uint id);
+
     QSettings m_settings;
     bool m_webEnabled = true;
+    QSet<QString> m_mutedTags;
     QHash<uint, QString> m_tagsById;
     QHash<QString, uint> m_idsByTag;
+    QHash<uint, QString> m_pathsById;
 };

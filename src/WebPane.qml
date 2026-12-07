@@ -73,8 +73,8 @@ Item {
         notification.show()
         // Qt's WebEngineNotification has no icon property in QML, so this
         // app-only bridge turns it into a file the toast can draw.
-        backend.notify(notification.title, notification.message, key,
-                       notificationIcons.save(notification))
+        backend.notifyMessage(notification.title, notification.message, key,
+                              notificationIcons.save(notification))
     }
 
     function downloadRequested(download) {
@@ -83,8 +83,11 @@ Item {
     }
 
     function downloadFinished(download) {
-        if (download.state === WebEngineDownloadRequest.DownloadCompleted)
-            backend.notify(qsTr("Download finished"), download.downloadFileName, "", "")
+        if (download.state !== WebEngineDownloadRequest.DownloadCompleted)
+            return
+        const folder = download.downloadDirectory.replace(/\/+$/, "")
+        backend.notifyDownload(qsTr("Download finished"), download.downloadFileName,
+                               folder + "/" + download.downloadFileName)
     }
 
     // The view is made here, not written in place, so it is created after the
@@ -208,6 +211,22 @@ Item {
             delete pane.liveNotifications[tag]
             pane.activated()
             notification.click()
+        }
+
+        function onNotificationActionInvoked(tag, action) {
+            const notification = pane.liveNotifications[tag]
+            if (!notification)
+                return
+            delete pane.liveNotifications[tag]
+            if (action === "read") {
+                // Telling the page the toast was clicked opens that
+                // conversation, which is what marks it read, while the window
+                // stays exactly where it is.
+                notification.click()
+            } else if (action === "mute") {
+                backend.muteConversation(tag)
+                notification.close()
+            }
         }
 
         function onNotificationClosed(tag) {
