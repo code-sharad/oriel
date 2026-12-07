@@ -99,6 +99,21 @@ o.bind("SUPER + SHIFT + W", "Relay", "relay --toggle")
 o.bind("SUPER + SHIFT + M", "Message in Relay", "relay --compose")
 ```
 
+`--toggle` gives Relay the everyday scratchpad feel: one key shows it, the
+same key hides it, and the page stays loaded in between.
+
+## Hyprland
+
+Relay can follow Omarchy's window opacity like the rest of the desktop. Add
+the line from `share/hypr/relay.lua` (installed under
+`~/.local/share/relay/relay.lua`) to `~/.config/hypr/hyprland.lua`:
+
+```lua
+o.transparent_window({ class = "^relay$" })
+```
+
+It then goes opaque or glassy with **Appearance > Windows > Window Opacity**.
+
 Relay loads WhatsApp out of sight and can show desktop notifications with its
 window closed. Open Relay from the launcher to bring the loaded page forward.
 The Relay icon stays in the system tray while its window is hidden. Use its
