@@ -204,6 +204,10 @@ Item {
     Connections {
         target: backend
 
+        function onReloadRequested() {
+            pane.reload()
+        }
+
         function onNotificationClicked(tag) {
             const notification = pane.liveNotifications[tag]
             if (!notification)

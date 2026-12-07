@@ -249,6 +249,28 @@ private slots:
         QVERIFY(!backend.hasMutedConversations());
     }
 
+    // The tray's unread badge reads WhatsApp's title, which leads with the
+    // count in parentheses and nothing else.
+    void unreadCountComesFromTheWindowTitle() {
+        QCOMPARE(Backend::unreadCount("(3) WhatsApp"), 3);
+        QCOMPARE(Backend::unreadCount("  (12) WhatsApp"), 12);
+        QCOMPARE(Backend::unreadCount("(0) WhatsApp"), 0);
+        QCOMPARE(Backend::unreadCount("WhatsApp"), 0);
+        QCOMPARE(Backend::unreadCount("WhatsApp (3)"), 0);
+        QCOMPARE(Backend::unreadCount("(99999999999999999999) WhatsApp"), 0);
+    }
+
+    // One hour of quiet, toggled from the tray; a second toggle lifts it.
+    void trayMuteTogglesAnHourOfQuiet() {
+        QTemporaryDir dir;
+        Backend backend(dir.filePath("settings.ini"));
+        QVERIFY(!backend.muted());
+        backend.toggleMute();
+        QVERIFY(backend.muted());
+        backend.toggleMute();
+        QVERIFY(!backend.muted());
+    }
+
     void themeFallsBack() {
         QTemporaryDir dir;
         Theme theme(dir.path());

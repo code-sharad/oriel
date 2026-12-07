@@ -6,6 +6,7 @@
 #include <QDBusPendingReply>
 #include <QDesktopServices>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QStandardPaths>
 
 namespace {
@@ -33,6 +34,16 @@ Backend::Backend(const QString &settingsFile, QObject *parent)
                 SLOT(handleActionInvoked(uint, QString)));
     bus.connect(kNotificationsService, kNotificationsPath, kNotificationsInterface, "NotificationClosed", this,
                 SLOT(handleNotificationClosed(uint, uint)));
+
+    // One hour of quiet, then it lifts itself. An app suspended past the hour
+    // still reports muted() false from the clock; the timer only refreshes
+    // the tray.
+    m_muteTimeout.setSingleShot(true);
+    m_muteTimeout.setInterval(60 * 60 * 1000);
+    connect(&m_muteTimeout, &QTimer::timeout, this, [this] {
+        m_mutedUntil = {};
+        emit mutedChanged();
+    });
 }
 
 bool Backend::hintDismissed() const {
@@ -81,7 +92,7 @@ QString Backend::profileFolder() const {
 
 void Backend::notifyMessage(const QString &title, const QString &message, const QString &tag,
                             const QString &iconPath) {
-    if (m_mutedTags.contains(tag))
+    if (muted() || m_mutedTags.contains(tag))
         return;
     // "default" is the card click; the daemon runs it when the toast is
     // clicked. The other two become buttons on the toast.
@@ -122,6 +133,35 @@ void Backend::unmuteConversations() {
 
 bool Backend::hasMutedConversations() const {
     return !m_mutedTags.isEmpty();
+}
+
+bool Backend::muted() const {
+    return m_mutedUntil.isValid() && m_mutedUntil > QDateTime::currentDateTime();
+}
+
+void Backend::toggleMute() {
+    if (muted()) {
+        m_mutedUntil = {};
+        m_muteTimeout.stop();
+    } else {
+        m_mutedUntil = QDateTime::currentDateTime().addSecs(60 * 60);
+        m_muteTimeout.start();
+    }
+    emit mutedChanged();
+}
+
+void Backend::requestReload() {
+    emit reloadRequested();
+}
+
+int Backend::unreadCount(const QString &title) {
+    static const QRegularExpression unread(QStringLiteral("^\\s*\\((\\d+)\\)"));
+    const QRegularExpressionMatch match = unread.match(title);
+    if (!match.hasMatch())
+        return 0;
+    bool ok = false;
+    const int count = match.captured(1).toInt(&ok);
+    return ok && count > 0 ? count : 0;
 }
 
 void Backend::send(const QString &title, const QString &message, const QStringList &actions,

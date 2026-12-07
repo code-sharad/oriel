@@ -1,11 +1,13 @@
 #pragma once
 
+#include <QDateTime>
 #include <QHash>
 #include <QObject>
 #include <QSet>
 #include <QSettings>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 #include <QUrl>
 #include <QVariantMap>
 
@@ -16,6 +18,7 @@ class Backend : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool hintDismissed READ hintDismissed NOTIFY hintDismissedChanged)
     Q_PROPERTY(bool webEnabled READ webEnabled WRITE setWebEnabled NOTIFY webEnabledChanged)
+    Q_PROPERTY(bool muted READ muted NOTIFY mutedChanged)
 
 public:
     // Tests pass a temp settings file so they never touch the user's own.
@@ -55,9 +58,22 @@ public:
     Q_INVOKABLE void unmuteConversations();
     Q_INVOKABLE bool hasMutedConversations() const;
 
+    // Quiet for an hour, from the tray: every message notification is
+    // skipped and lifts itself when the hour is up. Downloads still arrive.
+    bool muted() const;
+    Q_INVOKABLE void toggleMute();
+
+    // The tray's Reload, so the window does not have to be in front first.
+    Q_INVOKABLE void requestReload();
+
+    // WhatsApp puts "(3)" in front of its title while three chats wait.
+    static int unreadCount(const QString &title);
+
 signals:
     void hintDismissedChanged();
     void webEnabledChanged();
+    void mutedChanged();
+    void reloadRequested();
     void notificationClicked(const QString &tag);
     void notificationActionInvoked(const QString &tag, const QString &action);
     void notificationClosed(const QString &tag);
@@ -76,6 +92,8 @@ private:
     QSettings m_settings;
     bool m_webEnabled = true;
     QSet<QString> m_mutedTags;
+    QDateTime m_mutedUntil;
+    QTimer m_muteTimeout;
     QHash<uint, QString> m_tagsById;
     QHash<QString, uint> m_idsByTag;
     QHash<uint, QString> m_pathsById;
