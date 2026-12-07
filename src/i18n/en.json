@@ -27,5 +27,10 @@
   "Mark read": "Mark read",
   "Mute chat": "Mute chat",
   "Show in folder": "Show in folder",
+  "Open Relay": "Open Relay",
+  "Link your phone": "Link your phone",
+  "Scan the QR code in Relay to use WhatsApp again.": "Scan the QR code in Relay to use WhatsApp again.",
+  "Can't reach WhatsApp": "Can't reach WhatsApp",
+  "Check your connection. Relay keeps retrying.": "Check your connection. Relay keeps retrying.",
   "Open": "Open"
 }

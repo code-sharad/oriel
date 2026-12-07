@@ -123,6 +123,9 @@ int main(int argc, char *argv[]) {
         }
     };
     QObject::connect(&instance, &SingleInstance::showRequested, &app, showWindow);
+    // A status toast (link the phone, connection failing) asks for the window
+    // through the backend rather than the single-instance socket.
+    QObject::connect(&backend, &Backend::showRequested, &app, showWindow);
 
     // A second launch can ask the waiting window to go away, or to put the
     // cursor in the open chat's message box.

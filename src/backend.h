@@ -57,6 +57,15 @@ public:
     // reveals it in the file manager.
     Q_INVOKABLE void notifyDownload(const QString &title, const QString &fileName,
                                     const QString &filePath);
+    // WhatsApp needs the phone again, or the connection has been failing.
+    // Either toast brings Relay forward.
+    Q_INVOKABLE void notifyLinkNeeded();
+    Q_INVOKABLE void notifyOffline();
+
+    // WhatsApp's title says whether this browser is linked ("WhatsApp",
+    // "(3) WhatsApp") or waiting for a phone ("WhatsApp Web").
+    Q_INVOKABLE bool titleIsLinked(const QString &title) const;
+    Q_INVOKABLE bool titleIsLogin(const QString &title) const;
 
     // Conversations muted from a notification's action button. A mute lasts
     // for the session: it is about the noise now, not a setting to manage.
@@ -90,6 +99,7 @@ signals:
     void mutedChanged();
     void zoomChanged();
     void reloadRequested();
+    void showRequested();
     void notificationClicked(const QString &tag);
     void notificationActionInvoked(const QString &tag, const QString &action);
     void notificationClosed(const QString &tag);
@@ -102,7 +112,8 @@ private:
     // The one place a notification is sent. `tag` routes a message action
     // back to its conversation; `path` is the file a download toast acts on.
     void send(const QString &title, const QString &message, const QStringList &actions,
-              const QVariantMap &hints, uint replaces, const QString &tag, const QString &path);
+              const QVariantMap &hints, uint replaces, const QString &tag, const QString &path,
+              bool status = false);
     void closeNotification(uint id);
 
     QSettings m_settings;
@@ -116,4 +127,6 @@ private:
     QHash<QString, uint> m_idsByTag;
     QHash<uint, QString> m_pathsById;
     QHash<uint, QString> m_summariesById;
+    QSet<uint> m_statusIds;
+    uint m_statusId = 0;
 };

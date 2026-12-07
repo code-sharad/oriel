@@ -29,8 +29,17 @@ Item {
     property var liveNotifications: ({})
     // Set by --compose, applied once the page has drawn its first frame.
     property bool composerPending: false
+    // Session state: ask for the phone once when WhatsApp is logged out, and
+    // say once when a connection has been failing for a while.
+    property bool linkNotified: false
+    property bool offlineNotified: false
+    property int failureStreak: 0
     // Chromium reports ERR_NETWORK_CHANGED outside Qt's connection error domain.
     readonly property int networkChangedError: -21
+
+    // The title moves to the login page after a logout, and back when the
+    // phone links again; check once it has settled.
+    onPageTitleChanged: if (!pane.loading) sessionCheck.restart()
 
     function reload() { if (pane.view) pane.view.reload() }
     function reloadWithoutCache() { if (pane.view) pane.view.reloadAndBypassCache() }
@@ -78,6 +87,26 @@ Item {
         onTriggered: {
             interval = Math.min(interval * 2, 30000)
             pane.reload()
+        }
+    }
+
+    // The page settles its title a moment after loading: "WhatsApp Web" means
+    // a phone has to link it, "WhatsApp" or "(3) WhatsApp" means it is linked.
+    Timer {
+        id: sessionCheck
+        interval: 5000
+        onTriggered: pane.checkSession()
+    }
+
+    function checkSession() {
+        if (!pane.view || pane.loading)
+            return
+        const title = pane.pageTitle
+        if (backend.titleIsLinked(title)) {
+            pane.linkNotified = false
+        } else if (!pane.linkNotified && backend.titleIsLogin(title)) {
+            pane.linkNotified = true
+            backend.notifyLinkNeeded()
         }
     }
 
@@ -143,16 +172,27 @@ Item {
             onLoadingChanged: function(info) {
                 if (info.status === WebEngineView.LoadStartedStatus) {
                     reconnectTimer.stop()
+                    sessionCheck.stop()
                     pane.failure = ""
                 } else if (info.status === WebEngineView.LoadFailedStatus) {
                     pane.failure = info.errorString
                     if (info.errorDomain === WebEngineLoadingInfo.ConnectionErrorDomain
                             || info.errorDomain === WebEngineLoadingInfo.DnsErrorDomain
-                            || info.errorCode === pane.networkChangedError)
+                            || info.errorCode === pane.networkChangedError) {
                         reconnectTimer.start()
+                        // Several retries in a row is a real outage, not a
+                        // Wi-Fi hop; say so once.
+                        if (++pane.failureStreak >= 4 && !pane.offlineNotified) {
+                            pane.offlineNotified = true
+                            backend.notifyOffline()
+                        }
+                    }
                 } else if (info.status === WebEngineView.LoadSucceededStatus) {
                     reconnectTimer.interval = 2000
                     pane.loadedOnce = true
+                    pane.failureStreak = 0
+                    pane.offlineNotified = false
+                    sessionCheck.restart()
                     pane.applyComposerFocus()
                 }
             }

@@ -222,6 +222,39 @@ void Backend::notifyDownload(const QString &title, const QString &fileName, cons
     send(title, fileName, actions, hints, 0, {}, filePath);
 }
 
+void Backend::notifyLinkNeeded() {
+    const QVariantMap hints{
+        {"desktop-entry", QStringLiteral("relay")},
+        {"category", QStringLiteral("device")},
+        {"image-path", QStringLiteral("relay")},
+    };
+    send(tr("Link your phone"),
+         tr("Scan the QR code in Relay to use WhatsApp again."),
+         {kDefaultAction, tr("Open Relay")}, hints, m_statusId, {}, {}, true);
+}
+
+void Backend::notifyOffline() {
+    const QVariantMap hints{
+        {"desktop-entry", QStringLiteral("relay")},
+        {"category", QStringLiteral("device")},
+        {"image-path", QStringLiteral("relay")},
+    };
+    send(tr("Can't reach WhatsApp"),
+         tr("Check your connection. Relay keeps retrying."),
+         {kDefaultAction, tr("Open Relay")}, hints, m_statusId, {}, {}, true);
+}
+
+bool Backend::titleIsLinked(const QString &title) const {
+    static const QRegularExpression linked(
+        QStringLiteral("^\\s*(?:\\(\\d+\\)\\s*)?WhatsApp\\s*$"));
+    return linked.match(title).hasMatch();
+}
+
+bool Backend::titleIsLogin(const QString &title) const {
+    static const QRegularExpression login(QStringLiteral("^\\s*WhatsApp Web\\s*$"));
+    return login.match(title).hasMatch();
+}
+
 void Backend::muteConversation(const QString &tag) {
     if (!tag.isEmpty())
         m_mutedTags.insert(tag);
@@ -264,7 +297,8 @@ void Backend::setZoom(qreal zoom) {
 }
 
 void Backend::clearNotifications() {
-    if (m_tagsById.isEmpty() && m_pathsById.isEmpty() && m_summariesById.isEmpty())
+    if (m_tagsById.isEmpty() && m_pathsById.isEmpty() && m_summariesById.isEmpty()
+        && m_statusIds.isEmpty())
         return;
 
     // Copy first: closing a toast can make the daemon report it back, and the
@@ -278,10 +312,14 @@ void Backend::clearNotifications() {
         ids.insert(it.key());
     for (auto it = summaries.constBegin(); it != summaries.constEnd(); ++it)
         ids.insert(it.key());
+    for (const uint id : m_statusIds)
+        ids.insert(id);
     m_tagsById.clear();
     m_idsByTag.clear();
     m_pathsById.clear();
     m_summariesById.clear();
+    m_statusIds.clear();
+    m_statusId = 0;
 
     for (const uint id : ids)
         closeNotification(id);
@@ -316,7 +354,7 @@ int Backend::unreadCount(const QString &title) {
 
 void Backend::send(const QString &title, const QString &message, const QStringList &actions,
                    const QVariantMap &hints, uint replaces, const QString &tag,
-                   const QString &path) {
+                   const QString &path, bool status) {
     QDBusMessage call = QDBusMessage::createMethodCall(
         kNotificationsService, kNotificationsPath, kNotificationsInterface, QStringLiteral("Notify"));
     call << QStringLiteral("Relay") << replaces << QStringLiteral("relay")
@@ -326,13 +364,21 @@ void Backend::send(const QString &title, const QString &message, const QStringLi
     // notification, which is a round trip before the toast is even sent.
     auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this,
-            [this, tag, path, title](QDBusPendingCallWatcher *done) {
+            [this, tag, path, title, status](QDBusPendingCallWatcher *done) {
         done->deleteLater();
         const QDBusPendingReply<uint> reply = *done;
         if (reply.isError())
             return;
         const uint id = reply.value();
         m_summariesById.insert(id, title);
+        if (status) {
+            // Only one status toast is wanted at a time; a newer one replaces
+            // the old, whose id must stop opening Relay.
+            if (m_statusId != 0 && m_statusId != id)
+                m_statusIds.remove(m_statusId);
+            m_statusId = id;
+            m_statusIds.insert(id);
+        }
         if (!tag.isEmpty()) {
             // A replacement may come back with a new id; the old one must not
             // keep routing actions to this conversation.
@@ -357,6 +403,15 @@ void Backend::closeNotification(uint id) {
 }
 
 void Backend::handleActionInvoked(uint id, const QString &action) {
+    if (m_statusIds.remove(id)) {
+        if (m_statusId == id)
+            m_statusId = 0;
+        // A status toast has one job: bring Relay forward so the phone can be
+        // linked or the connection can be watched.
+        emit showRequested();
+        return;
+    }
+
     const QString tag = m_tagsById.take(id);
     const QString path = m_pathsById.take(id);
     m_summariesById.remove(id);
@@ -388,6 +443,12 @@ void Backend::handleActionInvoked(uint id, const QString &action) {
 
 void Backend::handleNotificationClosed(uint id, uint reason) {
     Q_UNUSED(reason)
+    if (m_statusIds.remove(id)) {
+        if (m_statusId == id)
+            m_statusId = 0;
+        return;
+    }
+
     const QString tag = m_tagsById.take(id);
     m_pathsById.remove(id);
     m_summariesById.remove(id);

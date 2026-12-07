@@ -366,6 +366,21 @@ private slots:
         QCOMPARE(reopened.zoom(), 1.5);
     }
 
+    // WhatsApp's title says whether this browser is linked, which is how Relay
+    // knows when to ask for the phone.
+    void sessionTitlesAreRecognized() {
+        QTemporaryDir dir;
+        Backend backend(dir.filePath("settings.ini"));
+        QVERIFY(backend.titleIsLinked("WhatsApp"));
+        QVERIFY(backend.titleIsLinked("(3) WhatsApp"));
+        QVERIFY(backend.titleIsLinked("  (12) WhatsApp  "));
+        QVERIFY(!backend.titleIsLinked("WhatsApp Web"));
+        QVERIFY(!backend.titleIsLinked(""));
+        QVERIFY(backend.titleIsLogin("WhatsApp Web"));
+        QVERIFY(!backend.titleIsLogin("WhatsApp"));
+        QVERIFY(!backend.titleIsLogin("(3) WhatsApp"));
+    }
+
     // Setup adds its line only when no uncommented one exists, so running it
     // twice, or after a hand edit, changes nothing.
     void setupSeesAnExistingAutostart() {
