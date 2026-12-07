@@ -248,6 +248,29 @@ private slots:
         QCOMPARE(opened.first().first().toUrl(), QUrl("https://web.whatsapp.com/send?phone=1234"));
     }
 
+    // Each second-launch verb reaches the owning window as its own signal.
+    void commandsReachTheRunningInstance() {
+        const QString name = "relay-command-tests-" + QString::number(QCoreApplication::applicationPid());
+        SingleInstance owner(name);
+        QVERIFY(owner.acquire());
+        QSignalSpy shown(&owner, &SingleInstance::showRequested);
+        QSignalSpy hidden(&owner, &SingleInstance::hideRequested);
+        QSignalSpy toggled(&owner, &SingleInstance::toggleRequested);
+        QSignalSpy composed(&owner, &SingleInstance::composeRequested);
+
+        SingleInstance hide(name);
+        QVERIFY(!hide.acquire(QStringLiteral("hide")));
+        SingleInstance toggle(name);
+        QVERIFY(!toggle.acquire(QStringLiteral("toggle")));
+        SingleInstance compose(name);
+        QVERIFY(!compose.acquire(QStringLiteral("compose")));
+
+        QTRY_COMPARE(hidden.count(), 1);
+        QTRY_COMPARE(toggled.count(), 1);
+        QTRY_COMPARE(composed.count(), 1);
+        QCOMPARE(shown.count(), 0);
+    }
+
     // A link from anywhere becomes the page web.whatsapp.com understands,
     // and anything else is left alone.
     void whatsAppLinksBecomeWebPages() {
@@ -532,6 +555,7 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(
             window, "openWhatsAppUrl",
             Q_ARG(QVariant, QVariant::fromValue(QUrl("https://web.whatsapp.com/send?phone=1")))));
+        QVERIFY(QMetaObject::invokeMethod(window, "focusComposer"));
 
         // The first-run hint is on screen, and its button is what dismisses it.
         auto *hint = item(window->contentItem(), "hint");

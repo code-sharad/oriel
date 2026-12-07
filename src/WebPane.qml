@@ -27,6 +27,8 @@ Item {
 
     property int notificationSeq: 0
     property var liveNotifications: ({})
+    // Set by --compose, applied once the page has drawn its first frame.
+    property bool composerPending: false
     // Chromium reports ERR_NETWORK_CHANGED outside Qt's connection error domain.
     readonly property int networkChangedError: -21
 
@@ -34,6 +36,23 @@ Item {
     function reloadWithoutCache() { if (pane.view) pane.view.reloadAndBypassCache() }
     // Open a WhatsApp link forwarded from the desktop.
     function openWhatsAppUrl(url) { if (pane.view) pane.view.url = url.toString() }
+
+    // Put the cursor in the open chat's message box, waiting for the first
+    // page load if the launch beat it.
+    function focusComposer() {
+        pane.composerPending = true
+        if (pane.loadedOnce && !pane.loading)
+            pane.applyComposerFocus()
+    }
+    function applyComposerFocus() {
+        if (!pane.composerPending || !pane.view)
+            return
+        pane.composerPending = false
+        pane.view.runJavaScript("(function () {"
+            + " var box = document.querySelector('footer div[contenteditable=\"true\"]');"
+            + " if (box) box.focus();"
+            + " })()")
+    }
     function zoomIn() { if (pane.view) pane.view.zoomFactor = Math.min(pane.view.zoomFactor + 0.1, 3.0) }
     function zoomOut() { if (pane.view) pane.view.zoomFactor = Math.max(pane.view.zoomFactor - 0.1, 0.5) }
     function resetZoom() { if (pane.view) pane.view.zoomFactor = 1.0 }
@@ -121,6 +140,7 @@ Item {
                 } else if (info.status === WebEngineView.LoadSucceededStatus) {
                     reconnectTimer.interval = 2000
                     pane.loadedOnce = true
+                    pane.applyComposerFocus()
                 }
             }
 

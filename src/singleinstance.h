@@ -21,6 +21,9 @@ public:
 
 signals:
     void showRequested();
+    void hideRequested();
+    void toggleRequested();
+    void composeRequested();
     void openRequested(const QUrl &url);
 
 private:

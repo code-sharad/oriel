@@ -13,6 +13,12 @@ SingleInstance::SingleInstance(const QString &name, QObject *parent) : QObject(p
             const QString argument = request.section(' ', 1).trimmed();
             if (command == QLatin1String("show"))
                 emit showRequested();
+            else if (command == QLatin1String("hide"))
+                emit hideRequested();
+            else if (command == QLatin1String("toggle"))
+                emit toggleRequested();
+            else if (command == QLatin1String("compose"))
+                emit composeRequested();
             else if (command == QLatin1String("open") && !argument.isEmpty())
                 emit openRequested(QUrl(argument));
         }

@@ -47,6 +47,9 @@ int main(int argc, char *argv[]) {
     // window even while the user's Relay is still running in the background.
     const bool looking = qEnvironmentVariableIsSet("OMARCHY_LOOK_SCREENSHOT");
     const bool background = !looking && app.arguments().contains(QStringLiteral("--background"));
+    const bool hide = !looking && app.arguments().contains(QStringLiteral("--hide"));
+    const bool toggle = !looking && app.arguments().contains(QStringLiteral("--toggle"));
+    const bool compose = !looking && app.arguments().contains(QStringLiteral("--compose"));
 
     // A link from the desktop or a terminal: whatsapp://send?phone=…,
     // wa.me/…, or an api.whatsapp.com page. Normalize it here so the process
@@ -60,9 +63,17 @@ int main(int argc, char *argv[]) {
         }
     }
 
-    const QString request = launchUrl.isValid()
-        ? QStringLiteral("open ") + launchUrl.toString(QUrl::FullyEncoded)
-        : (background ? QString() : QStringLiteral("show"));
+    QString request;
+    if (launchUrl.isValid())
+        request = QStringLiteral("open ") + launchUrl.toString(QUrl::FullyEncoded);
+    else if (toggle)
+        request = QStringLiteral("toggle");
+    else if (hide)
+        request = QStringLiteral("hide");
+    else if (compose)
+        request = QStringLiteral("compose");
+    else if (!background)
+        request = QStringLiteral("show");
     SingleInstance instance;
     if (!looking && !instance.acquire(request))
         return 0;
@@ -89,7 +100,7 @@ int main(int argc, char *argv[]) {
     // WhatsApp's login from one launch to the next.
     QDir().mkpath(backend.profileFolder() + "/storage");
     QDir().mkpath(backend.profileFolder() + "/cache");
-    engine.setInitialProperties({{QStringLiteral("startHidden"), background}});
+    engine.setInitialProperties({{QStringLiteral("startHidden"), background || hide}});
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
@@ -105,6 +116,33 @@ int main(int argc, char *argv[]) {
         }
     };
     QObject::connect(&instance, &SingleInstance::showRequested, &app, showWindow);
+
+    // A second launch can ask the waiting window to go away, or to put the
+    // cursor in the open chat's message box.
+    const auto hideWindow = [&engine] {
+        if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst()))
+            window->hide();
+    };
+    const auto focusComposer = [&engine] {
+        if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst()))
+            QMetaObject::invokeMethod(window, "focusComposer");
+    };
+    QObject::connect(&instance, &SingleInstance::hideRequested, &app, hideWindow);
+    QObject::connect(&instance, &SingleInstance::toggleRequested, &app,
+                     [&engine, showWindow, hideWindow] {
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        // A window the user is looking at hides; one that is visible but
+        // behind another comes forward.
+        if (window && window->isVisible() && window->isActive())
+            hideWindow();
+        else
+            showWindow();
+    });
+    QObject::connect(&instance, &SingleInstance::composeRequested, &app,
+                     [showWindow, focusComposer] {
+        showWindow();
+        focusComposer();
+    });
 
     // A link reaches the page through the window's own QML function, whether
     // this process owns the window or another launch forwarded the link.
@@ -122,6 +160,11 @@ int main(int argc, char *argv[]) {
     if (!looking && launchUrl.isValid()) {
         showWindow();
         openUrl(launchUrl);
+    }
+    // A first `--compose` has no running window to talk to yet.
+    if (!looking && compose) {
+        showWindow();
+        focusComposer();
     }
 
     QMenu trayMenu;

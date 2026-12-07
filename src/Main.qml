@@ -30,6 +30,12 @@ ApplicationWindow {
             webLoader.item.openWhatsAppUrl(url)
     }
 
+    // `relay --compose` puts the cursor in the open chat's message box.
+    function focusComposer() {
+        if (webLoader.item)
+            webLoader.item.focusComposer()
+    }
+
     // The window is the page, and the process is what keeps notifications
     // coming: closing hides it, and Ctrl+Q quits. The next launch finds this
     // process through its local socket and brings the window straight back.

@@ -45,6 +45,19 @@ Relay is not made by, or affiliated with, WhatsApp or Meta.
 | `Ctrl+W` | Hide the window (Relay keeps running) |
 | `Ctrl+Q` | Quit |
 
+## Commands
+
+Relay is one background process; these commands talk to it.
+
+| Command | Action |
+| --- | --- |
+| `relay` | Open Relay, or bring it forward |
+| `relay --background` | Load WhatsApp out of sight |
+| `relay --toggle` | Show Relay, or hide it when it is in front |
+| `relay --hide` | Hide the window |
+| `relay --compose` | Show Relay and focus the message box |
+| `relay whatsapp://send?phone=…` | Open that chat |
+
 ## Install
 
 Relay is not packaged yet. Build it and install it for your user:
@@ -66,6 +79,13 @@ Add this line to `~/.config/hypr/autostart.lua` to start Relay when you sign in:
 
 ```lua
 o.launch_on_start("relay --background")
+```
+
+Optionally, bind the toggle and compose commands:
+
+```lua
+o.bind("SUPER + SHIFT + W", "Relay", "relay --toggle")
+o.bind("SUPER + SHIFT + M", "Message in Relay", "relay --compose")
 ```
 
 Relay loads WhatsApp out of sight and can show desktop notifications with its
