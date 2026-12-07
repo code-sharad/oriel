@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+
+# Fail on a missing QML import: the page then fails to instantiate and the
+# window sits on its loading overlay forever. The other qmllint warnings
+# (unqualified context properties, Loader items typed as QObject) are
+# expected in this app.
+root="$(cd "$(dirname "$0")/.." && pwd)"
+qmllint="$(command -v qmllint || true)"
+[[ -n $qmllint ]] || qmllint=/usr/lib/qt6/bin/qmllint
+[[ -x $qmllint ]] || exit 0
+
+output="$("$qmllint" -I /usr/lib/qt6/qml "$root"/src/*.qml 2>&1 || true)"
+if grep -qE '\[import\]|Syntax error' <<<"$output"; then
+  echo "$output" >&2
+  exit 1
+fi

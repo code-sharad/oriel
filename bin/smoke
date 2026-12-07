@@ -1,0 +1,22 @@
+#!/bin/bash
+set -euo pipefail
+
+# Load the real window offscreen and fail on a QML component error. The Qt
+# tests switch the web view off, so they cannot see a broken page component;
+# this short launch instantiates it with WebEngine and exits at once.
+root="$(cd "$(dirname "$0")/.." && pwd)"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/data" "$work/config"
+
+XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" \
+QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1 \
+QTWEBENGINE_DISABLE_SANDBOX=1 QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu \
+OMARCHY_LOOK_SCREENSHOT="$work/shot.png" OMARCHY_LOOK_DELAY_MS=50 \
+  timeout 20 "$root/build/relay" >"$work/log" 2>&1 || true
+
+if grep -qE 'qrc:/.*(is not a type|Cannot override|ReferenceError|TypeError|is not defined|not found)' "$work/log"; then
+  echo "The window's QML failed to load:" >&2
+  grep -E 'qrc:/' "$work/log" >&2
+  exit 1
+fi

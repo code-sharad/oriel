@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
+import QtQuick.Layouts
 import QtWebEngine
 
 // The Chromium view WhatsApp Web runs in. Everything native (theme, shortcuts,
@@ -360,10 +361,8 @@ Item {
                 clip: true
                 model: screenShare.screens
                 delegate: ItemDelegate {
-                    required property string display
-                    required property int index
                     width: ListView.view.width
-                    text: display
+                    text: model.display
                     onClicked: pane.chooseScreen(index)
                 }
             }
@@ -382,10 +381,9 @@ Item {
                 clip: true
                 model: screenShare.windows
                 delegate: ItemDelegate {
-                    required property string display
-                    required property int index
                     width: ListView.view.width
-                    text: display.length > 0 ? display : qsTr("Window %1").arg(index + 1)
+                    text: model.display.length > 0 ? model.display
+                                                   : qsTr("Window %1").arg(index + 1)
                     onClicked: pane.chooseWindow(index)
                 }
             }

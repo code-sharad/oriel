@@ -166,8 +166,10 @@ bin/build
 bin/test
 ```
 
-`bin/test` runs the window offscreen with the web view switched off, so it
-needs no network, no Chromium, and no display.
+`bin/test` builds, checks the QML imports, loads the real window offscreen for
+a moment, and runs the Qt tests. The tests themselves switch the web view off,
+so they need no network, no Chromium, and no display; the short smoke load is
+what catches a page component that no longer compiles.
 
 ## Where your data lives
 
