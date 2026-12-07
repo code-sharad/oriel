@@ -12,7 +12,7 @@ endif()
 # WebEngineQuick is the Chromium this app puts WhatsApp Web in. It is linked
 # into the app only: the tests drive the window with the web view switched
 # off, so a test run needs no network, no Chromium, and no display.
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 DBus WebEngineQuick Widgets Test)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 DBus WebEngineQuick WebEngineCore Widgets Test)
 
 # Everything but main.cpp, shared by the app and the tests, so each source
 # compiles once and a new file in src/ needs no line here.
@@ -24,8 +24,14 @@ target_link_libraries(relay_core PUBLIC
   Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus)
 target_compile_options(relay_core PUBLIC -Wall -Wextra)
 
-add_executable(relay src/main.cpp src/resources.qrc)
-target_link_libraries(relay PRIVATE relay_core Qt6::WebEngineQuick Qt6::Widgets)
+# notificationicons talks to QWebEngineNotification's icon(), which is not a
+# QML property, so it lives beside main.cpp and out of the WebEngine-free core.
+add_executable(relay
+  src/main.cpp
+  src/app/notificationicons.cpp
+  src/app/notificationicons.h
+  src/resources.qrc)
+target_link_libraries(relay PRIVATE relay_core Qt6::WebEngineQuick Qt6::WebEngineCore Qt6::Widgets)
 
 # The tests load the real Main.qml, so they carry the resources too.
 enable_testing()

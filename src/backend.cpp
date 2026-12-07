@@ -73,7 +73,8 @@ QString Backend::profileFolder() const {
     return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/relay";
 }
 
-void Backend::notify(const QString &title, const QString &message, const QString &tag) {
+void Backend::notify(const QString &title, const QString &message, const QString &tag,
+                     const QString &iconPath) {
     QDBusInterface notifications(kNotificationsService, kNotificationsPath, kNotificationsInterface,
                                  QDBusConnection::sessionBus(), this);
     if (!notifications.isValid())
@@ -85,7 +86,7 @@ void Backend::notify(const QString &title, const QString &message, const QString
     const QVariantMap hints{
         {"desktop-entry", QStringLiteral("relay")},
         {"category", QStringLiteral("im.received")},
-        {"image-path", QStringLiteral("relay")},
+        {"image-path", iconPath.isEmpty() ? QStringLiteral("relay") : iconPath},
     };
     QDBusPendingCall call = notifications.asyncCall("Notify", QStringLiteral("Relay"), replaces,
                                                     QStringLiteral("relay"), title, message,

@@ -71,7 +71,10 @@ Item {
                 delete pane.liveNotifications[key]
         })
         notification.show()
-        backend.notify(notification.title, notification.message, key)
+        // Qt's WebEngineNotification has no icon property in QML, so this
+        // app-only bridge turns it into a file the toast can draw.
+        backend.notify(notification.title, notification.message, key,
+                       notificationIcons.save(notification))
     }
 
     function downloadRequested(download) {
@@ -81,7 +84,7 @@ Item {
 
     function downloadFinished(download) {
         if (download.state === WebEngineDownloadRequest.DownloadCompleted)
-            backend.notify(qsTr("Download finished"), download.downloadFileName, "")
+            backend.notify(qsTr("Download finished"), download.downloadFileName, "", "")
     }
 
     // The view is made here, not written in place, so it is created after the

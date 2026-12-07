@@ -37,7 +37,10 @@ public:
 
     // The page notified; show it through org.freedesktop.Notifications and
     // report back when the user clicks or dismisses it, so the page learns.
-    Q_INVOKABLE void notify(const QString &title, const QString &message, const QString &tag);
+    // iconPath is an image file the desktop can draw; empty means the app's
+    // own icon.
+    Q_INVOKABLE void notify(const QString &title, const QString &message, const QString &tag,
+                            const QString &iconPath);
 
 signals:
     void hintDismissedChanged();

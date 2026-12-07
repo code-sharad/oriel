@@ -15,6 +15,7 @@
 #include <QTimer>
 #include <QUrl>
 
+#include "app/notificationicons.h"
 #include "backend.h"
 #include "singleinstance.h"
 #include "theme.h"
@@ -56,12 +57,15 @@ int main(int argc, char *argv[]) {
 
     Theme theme;
     Backend backend;
+    // Outlives the engine it is handed to, and only the app has WebEngine.
+    NotificationIcons notificationIcons;
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
+    engine.rootContext()->setContextProperty("notificationIcons", &notificationIcons);
 
     // WebEngine does not create the profile's directories itself when a
     // profile names them, and a profile without a working store cannot keep
