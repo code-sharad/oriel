@@ -26,8 +26,9 @@ Relay is not made by, or affiliated with, WhatsApp or Meta.
 - **Downloads where they belong.** Files go to your Downloads folder, and a
   toast opens one or shows it in the file manager.
 - **Links leave the window.** WhatsApp's own pages stay inside Relay; anything
-  else opens in your default browser. A `whatsapp://` or `wa.me` link from
-  anywhere starts Relay and opens that chat.
+  else opens in your default browser. A `whatsapp://`, `wa.me`, or
+  `chat.whatsapp.com` link from anywhere starts Relay and opens that chat or
+  invite.
 - **Follows Omarchy.** Colors, corners, and language come live from the current
   theme and the language picked under Setup > Region > Language. The window
   title carries WhatsApp's unread count.
@@ -58,6 +59,7 @@ Relay is one background process; these commands talk to it.
 | `relay --compose` | Show Relay and focus the message box |
 | `relay --setup` | Make Relay the `whatsapp://` handler and add it to Omarchy's autostart |
 | `relay whatsapp://send?phone=…` | Open that chat |
+| `relay https://chat.whatsapp.com/<code>` | Join that group or community |
 
 ## Install
 
@@ -113,6 +115,25 @@ o.transparent_window({ class = "^relay$" })
 ```
 
 It then goes opaque or glassy with **Appearance > Windows > Window Opacity**.
+
+## Opening WhatsApp links from a browser
+
+A browser keeps `https://` links to itself, so a page's WhatsApp community or
+chat button opens a tab rather than Relay. Relay already owns
+`whatsapp://`; the small extension in
+`~/.local/share/relay/browser-extension` turns those clicks into that scheme:
+
+1. Open `brave://extensions` (or `chrome://extensions`).
+2. Turn on **Developer mode**.
+3. Choose **Load unpacked** and select `~/.local/share/relay/browser-extension`.
+
+It rewrites only WhatsApp links (`chat.whatsapp.com`, `wa.me`,
+`api.whatsapp.com/send`, and `web.whatsapp.com/accept`) on a plain left
+click; other links, and Ctrl-click or middle-click, are untouched. It needs
+`relay --setup` so the system knows Relay handles `whatsapp://`.
+
+If you control the page, link to `whatsapp://chat?code=<code>` directly and
+the extension is not needed.
 
 Relay loads WhatsApp out of sight and can show desktop notifications with its
 window closed. Open Relay from the launcher to bring the loaded page forward.

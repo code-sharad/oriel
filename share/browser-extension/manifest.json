@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "WhatsApp links in Relay",
+  "version": "1.0.0",
+  "description": "Open WhatsApp chat, community, and message links in Relay instead of the browser.",
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["relay-links.js"],
+      "run_at": "document_start"
+    }
+  ]
+}
