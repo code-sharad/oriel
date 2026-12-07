@@ -9,6 +9,7 @@
 #include <QProcess>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QUrlQuery>
 
 namespace {
 const QString kNotificationsService = QStringLiteral("org.freedesktop.Notifications");
@@ -19,6 +20,15 @@ const QString kNotificationsInterface = QStringLiteral("org.freedesktop.Notifica
 const QString kDefaultAction = QStringLiteral("default");
 // How long a toast stays up, in milliseconds.
 const int kExpiry = 6000;
+
+// WhatsApp's own origins, shared by the QML-facing check and link parsing.
+bool isWhatsAppHost(const QUrl &url) {
+    if (!url.isValid() || (url.scheme() != "https" && url.scheme() != "http"))
+        return false;
+    const QString host = url.host();
+    return host == "whatsapp.com" || host.endsWith(".whatsapp.com")
+        || host == "whatsapp.net" || host.endsWith(".whatsapp.net");
+}
 } // namespace
 
 // The settings live under ~/.config/relay unless a test hands over its own.
@@ -78,11 +88,7 @@ void Backend::setWebEnabled(bool enabled) {
 }
 
 bool Backend::isWhatsAppUrl(const QUrl &url) const {
-    if (!url.isValid() || (url.scheme() != "https" && url.scheme() != "http"))
-        return false;
-    const QString host = url.host();
-    return host == "whatsapp.com" || host.endsWith(".whatsapp.com")
-        || host == "whatsapp.net" || host.endsWith(".whatsapp.net");
+    return isWhatsAppHost(url);
 }
 
 void Backend::openExternal(const QString &url) {
@@ -92,6 +98,51 @@ void Backend::openExternal(const QString &url) {
     if (target.scheme() != "https" && target.scheme() != "http" && target.scheme() != "mailto")
         return;
     QDesktopServices::openUrl(target);
+}
+
+QUrl Backend::webWhatsAppUrl(const QString &argument) {
+    const QString text = argument.trimmed();
+    if (text.isEmpty())
+        return {};
+    const QUrl url(text);
+    if (!url.isValid())
+        return {};
+
+    const QString scheme = url.scheme().toLower();
+    const QString host = url.host().toLower();
+
+    // whatsapp://send?phone=… is the only scheme form with a web equivalent.
+    if (scheme == QLatin1String("whatsapp")) {
+        if (host != QLatin1String("send"))
+            return {};
+        QUrl web(QStringLiteral("https://web.whatsapp.com/send"));
+        web.setQuery(QUrlQuery(url));
+        return web;
+    }
+    if (scheme != QLatin1String("https") && scheme != QLatin1String("http"))
+        return {};
+
+    // wa.me/<number>[?text=…] takes the number from the path and moves it
+    // into the query web.whatsapp.com expects.
+    if (host == QLatin1String("wa.me")) {
+        QString number = url.path().mid(1);
+        while (number.endsWith('/'))
+            number.chop(1);
+        if (number.isEmpty())
+            return {};
+        QUrlQuery query(url);
+        query.removeAllQueryItems(QStringLiteral("phone"));
+        query.addQueryItem(QStringLiteral("phone"), number);
+        QUrl web(QStringLiteral("https://web.whatsapp.com/send"));
+        web.setQuery(query);
+        return web;
+    }
+    if (host == QLatin1String("api.whatsapp.com") && url.path() == QLatin1String("/send")) {
+        QUrl web(QStringLiteral("https://web.whatsapp.com/send"));
+        web.setQuery(QUrlQuery(url));
+        return web;
+    }
+    return isWhatsAppHost(url) ? url : QUrl();
 }
 
 QString Backend::downloadsFolder() const {

@@ -37,6 +37,11 @@ public:
     Q_INVOKABLE bool isWhatsAppUrl(const QUrl &url) const;
     Q_INVOKABLE void openExternal(const QString &url);
 
+    // A whatsapp://, wa.me, or api.whatsapp.com link as the equivalent
+    // web.whatsapp.com page, or an invalid URL when the argument is not a
+    // link Relay can open.
+    static QUrl webWhatsAppUrl(const QString &argument);
+
     Q_INVOKABLE QString downloadsFolder() const;
     // The Chromium profile (login, local storage, cache) lives here.
     Q_INVOKABLE QString profileFolder() const;

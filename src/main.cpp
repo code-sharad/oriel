@@ -47,8 +47,24 @@ int main(int argc, char *argv[]) {
     // window even while the user's Relay is still running in the background.
     const bool looking = qEnvironmentVariableIsSet("OMARCHY_LOOK_SCREENSHOT");
     const bool background = !looking && app.arguments().contains(QStringLiteral("--background"));
+
+    // A link from the desktop or a terminal: whatsapp://send?phone=…,
+    // wa.me/…, or an api.whatsapp.com page. Normalize it here so the process
+    // that owns the window and one that forwards to it open the same page.
+    QUrl launchUrl;
+    for (const QString &argument : app.arguments()) {
+        const QUrl url = Backend::webWhatsAppUrl(argument);
+        if (url.isValid()) {
+            launchUrl = url;
+            break;
+        }
+    }
+
+    const QString request = launchUrl.isValid()
+        ? QStringLiteral("open ") + launchUrl.toString(QUrl::FullyEncoded)
+        : (background ? QString() : QStringLiteral("show"));
     SingleInstance instance;
-    if (!looking && !instance.acquire(!background))
+    if (!looking && !instance.acquire(request))
         return 0;
 
     // Installed before anything is translated, and every qsTr() binding is
@@ -89,6 +105,24 @@ int main(int argc, char *argv[]) {
         }
     };
     QObject::connect(&instance, &SingleInstance::showRequested, &app, showWindow);
+
+    // A link reaches the page through the window's own QML function, whether
+    // this process owns the window or another launch forwarded the link.
+    const auto openUrl = [&engine] (const QUrl &url) {
+        if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst()))
+            QMetaObject::invokeMethod(window, "openWhatsAppUrl",
+                                      Q_ARG(QVariant, QVariant::fromValue(url)));
+    };
+    QObject::connect(&instance, &SingleInstance::openRequested, &app,
+                     [showWindow, openUrl](const QUrl &url) {
+        showWindow();
+        openUrl(url);
+    });
+    // The launch that owns the window may itself have carried a link.
+    if (!looking && launchUrl.isValid()) {
+        showWindow();
+        openUrl(launchUrl);
+    }
 
     QMenu trayMenu;
     QSystemTrayIcon tray(app.windowIcon());

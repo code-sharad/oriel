@@ -13,6 +13,7 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QUrlQuery>
 #include <QtTest>
 
 #include "backend.h"
@@ -228,10 +229,48 @@ private slots:
         QVERIFY(owner.acquire());
         QSignalSpy shown(&owner, &SingleInstance::showRequested);
         SingleInstance background(name);
-        QVERIFY(!background.acquire(false));
+        QVERIFY(!background.acquire({}));
         SingleInstance interactive(name);
         QVERIFY(!interactive.acquire());
         QTRY_COMPARE(shown.count(), 1);
+    }
+
+    // A link launch hands the running instance one URL, not just a request
+    // for the window.
+    void aLinkFindsTheRunningInstance() {
+        const QString name = "relay-link-tests-" + QString::number(QCoreApplication::applicationPid());
+        SingleInstance owner(name);
+        QVERIFY(owner.acquire());
+        QSignalSpy opened(&owner, &SingleInstance::openRequested);
+        SingleInstance link(name);
+        QVERIFY(!link.acquire("open https://web.whatsapp.com/send?phone=1234"));
+        QTRY_COMPARE(opened.count(), 1);
+        QCOMPARE(opened.first().first().toUrl(), QUrl("https://web.whatsapp.com/send?phone=1234"));
+    }
+
+    // A link from anywhere becomes the page web.whatsapp.com understands,
+    // and anything else is left alone.
+    void whatsAppLinksBecomeWebPages() {
+        const QUrl scheme = Backend::webWhatsAppUrl("whatsapp://send?phone=1234&text=hi");
+        QCOMPARE(scheme.host(), QString("web.whatsapp.com"));
+        QCOMPARE(scheme.path(), QString("/send"));
+        QCOMPARE(QUrlQuery(scheme).queryItemValue("phone"), QString("1234"));
+        QCOMPARE(QUrlQuery(scheme).queryItemValue("text"), QString("hi"));
+
+        const QUrl wa = Backend::webWhatsAppUrl("https://wa.me/1234?text=hi%20there");
+        QCOMPARE(wa.host(), QString("web.whatsapp.com"));
+        QCOMPARE(wa.path(), QString("/send"));
+        QCOMPARE(QUrlQuery(wa).queryItemValue("phone"), QString("1234"));
+        QCOMPARE(QUrlQuery(wa).queryItemValue("text"), QString("hi there"));
+
+        QCOMPARE(Backend::webWhatsAppUrl("https://api.whatsapp.com/send?phone=9").host(),
+                 QString("web.whatsapp.com"));
+        QCOMPARE(Backend::webWhatsAppUrl("https://web.whatsapp.com/").toString(),
+                 QString("https://web.whatsapp.com/"));
+        QVERIFY(!Backend::webWhatsAppUrl("https://example.com/").isValid());
+        QVERIFY(!Backend::webWhatsAppUrl("whatsapp://call?phone=9").isValid());
+        QVERIFY(!Backend::webWhatsAppUrl("wa.me/1234").isValid());
+        QVERIFY(!Backend::webWhatsAppUrl("").isValid());
     }
 
     // A chat muted from a notification stays muted until Relay quits, so the
@@ -488,6 +527,11 @@ private slots:
 
         // The app names itself before the page has a title of its own.
         QCOMPARE(window->title(), QString("Relay"));
+
+        // A forwarded link has an entry point even while the page is off.
+        QVERIFY(QMetaObject::invokeMethod(
+            window, "openWhatsAppUrl",
+            Q_ARG(QVariant, QVariant::fromValue(QUrl("https://web.whatsapp.com/send?phone=1")))));
 
         // The first-run hint is on screen, and its button is what dismisses it.
         auto *hint = item(window->contentItem(), "hint");

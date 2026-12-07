@@ -26,7 +26,8 @@ Relay is not made by, or affiliated with, WhatsApp or Meta.
 - **Downloads where they belong.** Files go to your Downloads folder, and a
   toast opens one or shows it in the file manager.
 - **Links leave the window.** WhatsApp's own pages stay inside Relay; anything
-  else opens in your default browser.
+  else opens in your default browser. A `whatsapp://` or `wa.me` link from
+  anywhere starts Relay and opens that chat.
 - **Follows Omarchy.** Colors, corners, and language come live from the current
   theme and the language picked under Setup > Region > Language. The window
   title carries WhatsApp's unread count.

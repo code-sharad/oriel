@@ -7,18 +7,24 @@ SingleInstance::SingleInstance(const QString &name, QObject *parent) : QObject(p
         while (QLocalSocket *socket = m_server.nextPendingConnection()) {
             connect(socket, &QLocalSocket::disconnected, socket, &QLocalSocket::deleteLater);
             socket->waitForReadyRead(100);
-            if (socket->readAll().trimmed() == "show")
+            const QString request = QString::fromUtf8(socket->readAll()).trimmed();
+            const QString command = request.section(' ', 0, 0);
+            // The rest of the line is one argument; a link may hold spaces.
+            const QString argument = request.section(' ', 1).trimmed();
+            if (command == QLatin1String("show"))
                 emit showRequested();
+            else if (command == QLatin1String("open") && !argument.isEmpty())
+                emit openRequested(QUrl(argument));
         }
     });
 }
 
-bool SingleInstance::acquire(bool showExisting) {
+bool SingleInstance::acquire(const QString &request) {
     QLocalSocket probe;
     probe.connectToServer(m_name);
     if (probe.waitForConnected(300)) {
-        if (showExisting) {
-            probe.write("show\n");
+        if (!request.isEmpty()) {
+            probe.write(request.toUtf8() + '\n');
             probe.flush();
             probe.waitForBytesWritten(300);
         }

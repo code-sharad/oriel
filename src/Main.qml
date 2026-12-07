@@ -24,6 +24,12 @@ ApplicationWindow {
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
     readonly property var page: webLoader.item
 
+    // A whatsapp:// link from the desktop asks the page to open that chat.
+    function openWhatsAppUrl(url) {
+        if (webLoader.item)
+            webLoader.item.openWhatsAppUrl(url)
+    }
+
     // The window is the page, and the process is what keeps notifications
     // coming: closing hides it, and Ctrl+Q quits. The next launch finds this
     // process through its local socket and brings the window straight back.

@@ -32,6 +32,8 @@ Item {
 
     function reload() { if (pane.view) pane.view.reload() }
     function reloadWithoutCache() { if (pane.view) pane.view.reloadAndBypassCache() }
+    // Open a WhatsApp link forwarded from the desktop.
+    function openWhatsAppUrl(url) { if (pane.view) pane.view.url = url.toString() }
     function zoomIn() { if (pane.view) pane.view.zoomFactor = Math.min(pane.view.zoomFactor + 0.1, 3.0) }
     function zoomOut() { if (pane.view) pane.view.zoomFactor = Math.max(pane.view.zoomFactor - 0.1, 0.5) }
     function resetZoom() { if (pane.view) pane.view.zoomFactor = 1.0 }
