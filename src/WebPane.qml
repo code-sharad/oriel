@@ -63,6 +63,19 @@ Item {
             + " })()")
     }
 
+    // Qt asks the app to pick a source for a call's screen share; the page's
+    // request carries the lists, and the bridge turns a row into a selection.
+    function chooseScreen(row) {
+        sharePopup.chosen = true
+        screenShare.selectScreen(row)
+        sharePopup.close()
+    }
+    function chooseWindow(row) {
+        sharePopup.chosen = true
+        screenShare.selectWindow(row)
+        sharePopup.close()
+    }
+
     // Spellcheck follows the Omarchy language. English stays on as a fallback
     // so a language whose dictionary is not installed still underlines typos.
     function applySpellCheck(profile) {
@@ -230,6 +243,12 @@ Item {
                 contextMenu.request = request
                 contextMenu.popup()
             }
+
+            onDesktopMediaRequested: function(request) {
+                sharePopup.chosen = false
+                screenShare.begin(request)
+                sharePopup.open()
+            }
         }
     }
 
@@ -291,6 +310,97 @@ Item {
             text: qsTr("Reset zoom")
             onTriggered: pane.resetZoom()
         }
+    }
+
+    // The picker for a call's screen share. Qt hands over the sources; the
+    // bridge answers with the chosen row, and closing without one cancels.
+    Popup {
+        id: sharePopup
+        objectName: "share"
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        focus: true
+        padding: 20
+        width: 480
+        property bool chosen: false
+
+        background: Rectangle {
+            color: theme.background
+            border.color: theme.colors.selection
+            radius: theme.radius
+        }
+
+        ColumnLayout {
+            spacing: 10
+
+            Label {
+                text: qsTr("Share your screen")
+                font.pixelSize: 20
+                font.bold: true
+            }
+
+            Label {
+                Layout.preferredWidth: 440
+                text: qsTr("Choose a screen or window to show in the call.")
+                color: theme.colors.dark_foreground || theme.foreground
+                wrapMode: Text.Wrap
+            }
+
+            Label {
+                text: qsTr("Screens")
+                visible: screenList.count > 0
+                font.bold: true
+                Layout.topMargin: 4
+            }
+            ListView {
+                id: screenList
+                visible: count > 0
+                Layout.preferredWidth: 440
+                Layout.preferredHeight: Math.min(count * 48, 160)
+                clip: true
+                model: screenShare.screens
+                delegate: ItemDelegate {
+                    required property string display
+                    required property int index
+                    width: ListView.view.width
+                    text: display
+                    onClicked: pane.chooseScreen(index)
+                }
+            }
+
+            Label {
+                text: qsTr("Windows")
+                visible: windowList.count > 0
+                font.bold: true
+                Layout.topMargin: 4
+            }
+            ListView {
+                id: windowList
+                visible: count > 0
+                Layout.preferredWidth: 440
+                Layout.preferredHeight: Math.min(count * 48, 160)
+                clip: true
+                model: screenShare.windows
+                delegate: ItemDelegate {
+                    required property string display
+                    required property int index
+                    width: ListView.view.width
+                    text: display.length > 0 ? display : qsTr("Window %1").arg(index + 1)
+                    onClicked: pane.chooseWindow(index)
+                }
+            }
+
+            Button {
+                text: qsTr("Cancel")
+                flat: true
+                Layout.alignment: Qt.AlignRight
+                Layout.topMargin: 6
+                onClicked: sharePopup.close()
+            }
+        }
+
+        // Dismissing the picker is the same as refusing to share.
+        onClosed: if (!chosen) screenShare.cancel()
     }
 
     Connections {

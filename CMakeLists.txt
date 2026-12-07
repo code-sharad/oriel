@@ -24,12 +24,15 @@ target_link_libraries(relay_core PUBLIC
   Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus)
 target_compile_options(relay_core PUBLIC -Wall -Wextra)
 
-# notificationicons talks to QWebEngineNotification's icon(), which is not a
-# QML property, so it lives beside main.cpp and out of the WebEngine-free core.
+# notificationicons talks to QWebEngineNotification's icon(), and screenshare
+# to the desktop-media request's models; neither is callable from QML alone, so
+# they live beside main.cpp and out of the WebEngine-free core.
 add_executable(relay
   src/main.cpp
   src/app/notificationicons.cpp
   src/app/notificationicons.h
+  src/app/screenshare.cpp
+  src/app/screenshare.h
   src/resources.qrc)
 target_link_libraries(relay PRIVATE relay_core Qt6::WebEngineQuick Qt6::WebEngineCore Qt6::Widgets)
 

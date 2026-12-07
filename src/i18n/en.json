@@ -32,5 +32,11 @@
   "Scan the QR code in Relay to use WhatsApp again.": "Scan the QR code in Relay to use WhatsApp again.",
   "Can't reach WhatsApp": "Can't reach WhatsApp",
   "Check your connection. Relay keeps retrying.": "Check your connection. Relay keeps retrying.",
+  "Share your screen": "Share your screen",
+  "Choose a screen or window to show in the call.": "Choose a screen or window to show in the call.",
+  "Screens": "Screens",
+  "Windows": "Windows",
+  "Window %1": "Window %1",
+  "Cancel": "Cancel",
   "Open": "Open"
 }

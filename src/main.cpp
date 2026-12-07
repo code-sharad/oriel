@@ -17,6 +17,7 @@
 #include <QUrl>
 
 #include "app/notificationicons.h"
+#include "app/screenshare.h"
 #include "backend.h"
 #include "setup.h"
 #include "singleinstance.h"
@@ -94,6 +95,7 @@ int main(int argc, char *argv[]) {
     Backend backend;
     // Outlives the engine it is handed to, and only the app has WebEngine.
     NotificationIcons notificationIcons;
+    ScreenShare screenShare;
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
@@ -101,6 +103,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
     engine.rootContext()->setContextProperty("notificationIcons", &notificationIcons);
+    engine.rootContext()->setContextProperty("screenShare", &screenShare);
 
     // WebEngine does not create the profile's directories itself when a
     // profile names them, and a profile without a working store cannot keep
