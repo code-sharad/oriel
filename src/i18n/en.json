@@ -37,6 +37,7 @@
   "Screens": "Screens",
   "Windows": "Windows",
   "Window %1": "Window %1",
+  "This browser can't list screens or windows on this system, so Relay can't start a share. You can share your screen from WhatsApp Web in your browser instead.": "This browser can't list screens or windows on this system, so Relay can't start a share. You can share your screen from WhatsApp Web in your browser instead.",
   "Cancel": "Cancel",
   "Open": "Open"
 }

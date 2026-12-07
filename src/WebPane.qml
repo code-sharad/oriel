@@ -247,8 +247,10 @@ Item {
 
             onDesktopMediaRequested: function(request) {
                 sharePopup.chosen = false
+                sharePopup.settled = false
                 screenShare.begin(request)
                 sharePopup.open()
+                shareWait.restart()
             }
         }
     }
@@ -324,11 +326,20 @@ Item {
         padding: 20
         width: 480
         property bool chosen: false
+        // Set once the source lists have had a moment to fill; an empty pair
+        // means this engine cannot enumerate anything to share.
+        property bool settled: false
 
         background: Rectangle {
             color: theme.background
             border.color: theme.colors.selection
             radius: theme.radius
+        }
+
+        Timer {
+            id: shareWait
+            interval: 1500
+            onTriggered: sharePopup.settled = true
         }
 
         ColumnLayout {
@@ -386,6 +397,14 @@ Item {
                                                    : qsTr("Window %1").arg(index + 1)
                     onClicked: pane.chooseWindow(index)
                 }
+            }
+
+            Label {
+                Layout.preferredWidth: 440
+                visible: sharePopup.settled && screenList.count === 0 && windowList.count === 0
+                text: qsTr("This browser can't list screens or windows on this system, so Relay can't start a share. You can share your screen from WhatsApp Web in your browser instead.")
+                color: theme.colors.dark_foreground || theme.foreground
+                wrapMode: Text.Wrap
             }
 
             Button {

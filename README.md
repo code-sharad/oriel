@@ -26,8 +26,9 @@ Relay is not made by, or affiliated with, WhatsApp or Meta.
 - **A tray that knows the count.** Hovering the tray icon shows WhatsApp's
   unread count, and its menu opens Relay, reloads the page, silences messages
   for an hour, or quits.
-- **Screen sharing in calls.** The call's share button lists your screens and
-  windows in Relay, drawn in the theme's colors.
+- **Screen sharing in calls.** Where the browser can list sources, the call's
+  share button shows your screens and windows in Relay. This QtWebEngine build
+  lists none on Wayland, so Relay says so instead of showing an empty picker.
 - **Calls work.** Voice and video calls run in the page. Relay switches on the
   browser feature WhatsApp's call check asks for, which Chromium leaves off
   for a page WhatsApp has not cross-origin isolated.
@@ -191,8 +192,8 @@ Nothing is sent anywhere except to WhatsApp itself.
   300–400 MB) so that reopening and notifications are instant.
 - Voice and video calls use the page's WebRTC, so they need a microphone and
   camera. Relay asks for those only for WhatsApp's own pages.
-- Screen sharing offers the screens and windows Qt can see. On Wayland the
-  capture itself still goes through the compositor's portal, so what is
-  available depends on the session.
+- Screen sharing depends on QtWebEngine listing sources. Version 6.140 lists
+  none on Wayland even though the compositor's portal works, so Relay cannot
+  start a share there; sharing from WhatsApp Web in a browser still works.
 - WhatsApp can change the web page at any time. When it does, Relay may need an
   update.
