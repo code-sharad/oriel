@@ -20,9 +20,14 @@ Relay is not made by, or affiliated with, WhatsApp or Meta.
   notification daemon with the sender's picture; clicking it brings Relay
   forward and opens the conversation. The toast also offers **Mark read** and
   **Mute chat**.
+- **Speaks up when it matters.** If WhatsApp loses its link to your phone, or
+  cannot reach the network after several retries, a toast says so and opens
+  Relay.
 - **A tray that knows the count.** Hovering the tray icon shows WhatsApp's
   unread count, and its menu opens Relay, reloads the page, silences messages
   for an hour, or quits.
+- **Screen sharing in calls.** The call's share button lists your screens and
+  windows in Relay, drawn in the theme's colors.
 - **Downloads where they belong.** Files go to your Downloads folder, and a
   toast opens one or shows it in the file manager.
 - **Links leave the window.** WhatsApp's own pages stay inside Relay; anything
@@ -30,8 +35,9 @@ Relay is not made by, or affiliated with, WhatsApp or Meta.
   `chat.whatsapp.com` link from anywhere starts Relay and opens that chat or
   invite.
 - **Follows Omarchy.** Colors, corners, and language come live from the current
-  theme and the language picked under Setup > Region > Language. The window
-  title carries WhatsApp's unread count.
+  theme and the language picked under Setup > Region > Language. Message
+  spellcheck uses that language, the zoom you pick is remembered, and the
+  window title carries WhatsApp's unread count.
 
 ## Shortcuts
 
@@ -60,6 +66,14 @@ Relay is one background process; these commands talk to it.
 | `relay --setup` | Make Relay the `whatsapp://` handler and add it to Omarchy's autostart |
 | `relay whatsapp://send?phone=…` | Open that chat |
 | `relay https://chat.whatsapp.com/<code>` | Join that group or community |
+
+## Notifications
+
+Omarchy's notification daemon decides what reaches the screen. **Do Not
+Disturb** and a fullscreen window silence Relay's toasts and keep them in
+history, exactly as they do for any other app; Relay does not duplicate that
+switch. The tray's **Mute for 1 hour** is narrower: it stops only WhatsApp
+message toasts, while downloads and the link/connection notices still arrive.
 
 ## Install
 
@@ -158,7 +172,7 @@ needs no network, no Chromium, and no display.
 ## Where your data lives
 
 - Login, cookies, and cache: `~/.local/share/relay`
-- The one setting, whether the first-run hint was dismissed:
+- Settings (the first-run hint and the page zoom):
   `~/.config/relay/relay.conf`
 - Downloads: `~/Downloads`
 
@@ -172,5 +186,8 @@ Nothing is sent anywhere except to WhatsApp itself.
   300–400 MB) so that reopening and notifications are instant.
 - Voice and video calls use the page's WebRTC, so they need a microphone and
   camera. Relay asks for those only for WhatsApp's own pages.
+- Screen sharing offers the screens and windows Qt can see. On Wayland the
+  capture itself still goes through the compositor's portal, so what is
+  available depends on the session.
 - WhatsApp can change the web page at any time. When it does, Relay may need an
   update.
