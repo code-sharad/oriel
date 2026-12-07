@@ -27,12 +27,25 @@ Item {
 
     property int notificationSeq: 0
     property var liveNotifications: ({})
+    // Chromium reports ERR_NETWORK_CHANGED outside Qt's connection error domain.
+    readonly property int networkChangedError: -21
 
     function reload() { if (pane.view) pane.view.reload() }
     function reloadWithoutCache() { if (pane.view) pane.view.reloadAndBypassCache() }
     function zoomIn() { if (pane.view) pane.view.zoomFactor = Math.min(pane.view.zoomFactor + 0.1, 3.0) }
     function zoomOut() { if (pane.view) pane.view.zoomFactor = Math.max(pane.view.zoomFactor - 0.1, 0.5) }
     function resetZoom() { if (pane.view) pane.view.zoomFactor = 1.0 }
+
+    // Login can finish before Wi-Fi or DNS is ready. Retry the failed
+    // navigation in the same profile, even while the window is hidden.
+    Timer {
+        id: reconnectTimer
+        interval: 2000
+        onTriggered: {
+            interval = Math.min(interval * 2, 30000)
+            pane.reload()
+        }
+    }
 
     // Qt 6.9 and later create a profile from a prototype, and only once it is
     // complete: an early instance() is null, and a profile created with the old
@@ -54,7 +67,8 @@ Item {
         const key = notification.tag.length > 0 ? notification.tag : "relay-" + (++pane.notificationSeq)
         pane.liveNotifications[key] = notification
         notification.closed.connect(function() {
-            delete pane.liveNotifications[key]
+            if (pane.liveNotifications[key] === notification)
+                delete pane.liveNotifications[key]
         })
         notification.show()
         backend.notify(notification.title, notification.message, key)
@@ -88,10 +102,16 @@ Item {
 
             onLoadingChanged: function(info) {
                 if (info.status === WebEngineView.LoadStartedStatus) {
+                    reconnectTimer.stop()
                     pane.failure = ""
                 } else if (info.status === WebEngineView.LoadFailedStatus) {
                     pane.failure = info.errorString
+                    if (info.errorDomain === WebEngineLoadingInfo.ConnectionErrorDomain
+                            || info.errorDomain === WebEngineLoadingInfo.DnsErrorDomain
+                            || info.errorCode === pane.networkChangedError)
+                        reconnectTimer.start()
                 } else if (info.status === WebEngineView.LoadSucceededStatus) {
+                    reconnectTimer.interval = 2000
                     pane.loadedOnce = true
                 }
             }
@@ -206,6 +226,15 @@ Item {
         }
         pane.profile = p
         p.downloadPath = backend.downloadsFolder()
+        // Grant desktop notifications up front. WhatsApp only asks for the
+        // browser permission from its own settings, and a profile that never
+        // saw that prompt keeps Notification.permission at "default", so
+        // messages arrive without ever reaching the desktop. A dedicated
+        // WhatsApp window wants them, so the answer is known in advance.
+        const notifications = p.queryPermission("https://web.whatsapp.com",
+                                                WebEnginePermission.PermissionType.Notifications)
+        if (notifications.isValid && notifications.state !== WebEnginePermission.State.Granted)
+            notifications.grant()
         // WhatsApp's browser check is happier with a plain Chrome. Chromium
         // itself still identifies honestly in the parts that matter.
         p.httpUserAgent = p.httpUserAgent.replace(/ QtWebEngine\/[0-9.]+/, "")

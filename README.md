@@ -55,6 +55,22 @@ a change to update the copy there.
 Closing the window leaves Relay running in the background. Launching it again
 from the app launcher brings the same window back instantly; `Ctrl+Q` quits.
 
+## Start with Omarchy
+
+Add this line to `~/.config/hypr/autostart.lua` to start Relay when you sign in:
+
+```lua
+o.launch_on_start("relay --background")
+```
+
+Relay loads WhatsApp out of sight and can show desktop notifications with its
+window closed. Open Relay from the launcher to bring the loaded page forward.
+The Relay icon stays in the system tray while its window is hidden. Use its
+menu to reopen Relay or quit and stop receiving notifications.
+Keep WhatsApp linked and enable desktop notifications in WhatsApp Web's
+settings. If you open Relay immediately after signing in, the initial sync may
+still be in progress.
+
 ## Build and test
 
 Everything needed is part of Omarchy except Qt WebEngine:

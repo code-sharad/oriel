@@ -13,13 +13,15 @@ SingleInstance::SingleInstance(const QString &name, QObject *parent) : QObject(p
     });
 }
 
-bool SingleInstance::acquire() {
+bool SingleInstance::acquire(bool showExisting) {
     QLocalSocket probe;
     probe.connectToServer(m_name);
     if (probe.waitForConnected(300)) {
-        probe.write("show\n");
-        probe.flush();
-        probe.waitForBytesWritten(300);
+        if (showExisting) {
+            probe.write("show\n");
+            probe.flush();
+            probe.waitForBytesWritten(300);
+        }
         return false;
     }
 

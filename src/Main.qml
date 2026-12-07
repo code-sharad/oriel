@@ -9,7 +9,8 @@ ApplicationWindow {
     height: 780
     minimumWidth: 720
     minimumHeight: 520
-    visible: true
+    property bool startHidden: false
+    visible: !startHidden
     // WhatsApp puts its unread count in the page title, so the window and the
     // dock follow it. Before the page has a title, the app's own name.
     title: win.page && win.page.pageTitle.length > 0 ? win.page.pageTitle : "Relay"

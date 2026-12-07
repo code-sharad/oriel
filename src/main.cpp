@@ -2,14 +2,16 @@
 
 #include <QtWebEngineQuick/QtWebEngineQuick>
 
+#include <QApplication>
 #include <QDir>
-#include <QGuiApplication>
 #include <QIcon>
 #include <QKeySequence>
+#include <QMenu>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QSystemTrayIcon>
 #include <QTimer>
 #include <QUrl>
 
@@ -24,7 +26,7 @@ int main(int argc, char *argv[]) {
     QCoreApplication::setApplicationName("relay");
     QCoreApplication::setOrganizationName("relay");
 
-    QGuiApplication app(argc, argv);
+    QApplication app(argc, argv);
     app.setApplicationVersion("0.1.0");
 
     // Matches the window to relay.desktop, so the compositor (Wayland app_id)
@@ -36,14 +38,15 @@ int main(int argc, char *argv[]) {
     QQuickStyle::setStyle("Material");
 
     // Closing the window hides Relay, so the page, login, and socket stay warm
-    // for the next launch; Ctrl+Q is what quits.
+    // for the next launch; quitting is an explicit action.
     app.setQuitOnLastWindowClosed(false);
 
     // A look run is a separate, short-lived process: it must draw its own
     // window even while the user's Relay is still running in the background.
     const bool looking = qEnvironmentVariableIsSet("OMARCHY_LOOK_SCREENSHOT");
+    const bool background = !looking && app.arguments().contains(QStringLiteral("--background"));
     SingleInstance instance;
-    if (!looking && !instance.acquire())
+    if (!looking && !instance.acquire(!background))
         return 0;
 
     // Installed before anything is translated, and every qsTr() binding is
@@ -65,19 +68,41 @@ int main(int argc, char *argv[]) {
     // WhatsApp's login from one launch to the next.
     QDir().mkpath(backend.profileFolder() + "/storage");
     QDir().mkpath(backend.profileFolder() + "/cache");
+    engine.setInitialProperties({{QStringLiteral("startHidden"), background}});
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
 
-    // A second launch from the launcher, or a click on a notification, brings
-    // the one window forward instead of starting another Chromium.
-    QObject::connect(&instance, &SingleInstance::showRequested, &app, [&engine] {
+    // The launcher and tray both bring the existing window forward.
+    const auto showWindow = [&engine] {
         if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst())) {
             window->show();
             window->requestActivate();
             window->raise();
         }
-    });
+    };
+    QObject::connect(&instance, &SingleInstance::showRequested, &app, showWindow);
+
+    QMenu trayMenu;
+    QSystemTrayIcon tray(app.windowIcon());
+    if (!looking) {
+        auto *openAction = trayMenu.addAction(QString(), &app, showWindow);
+        auto *quitAction = trayMenu.addAction(QString(), &app, [] { QCoreApplication::exit(0); });
+        const auto translateTray = [openAction, quitAction] {
+            openAction->setText(QCoreApplication::translate("Tray", "Open"));
+            quitAction->setText(QCoreApplication::translate("Tray", "Quit"));
+        };
+        translateTray();
+        QObject::connect(&translator, &Translator::changed, &trayMenu, translateTray);
+        QObject::connect(&tray, &QSystemTrayIcon::activated, &app,
+                         [showWindow](QSystemTrayIcon::ActivationReason reason) {
+            if (reason == QSystemTrayIcon::Trigger)
+                showWindow();
+        });
+        tray.setToolTip(QStringLiteral("Relay"));
+        tray.setContextMenu(&trayMenu);
+        tray.show();
+    }
 
     // `omarchy agent look app` runs the app offscreen with these set, to see
     // the window without a display: size it to OMARCHY_LOOK_SIZE when given,

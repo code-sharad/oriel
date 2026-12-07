@@ -13,9 +13,9 @@ class SingleInstance : public QObject {
 public:
     explicit SingleInstance(const QString &name = QStringLiteral("relay"), QObject *parent = nullptr);
 
-    // True when this process is the one the window belongs to. False means the
-    // request was sent to an already running Relay and this process should exit.
-    bool acquire();
+    // True when this process owns the window. Otherwise, interactive launches
+    // ask the running instance to show itself and this process exits.
+    bool acquire(bool showExisting = true);
 
 signals:
     void showRequested();

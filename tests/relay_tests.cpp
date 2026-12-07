@@ -222,6 +222,18 @@ private slots:
         QTRY_COMPARE(shown.count(), 1);
     }
 
+    void aBackgroundLaunchDoesNotShowTheRunningInstance() {
+        const QString name = "relay-background-tests-" + QString::number(QCoreApplication::applicationPid());
+        SingleInstance owner(name);
+        QVERIFY(owner.acquire());
+        QSignalSpy shown(&owner, &SingleInstance::showRequested);
+        SingleInstance background(name);
+        QVERIFY(!background.acquire(false));
+        SingleInstance interactive(name);
+        QVERIFY(!interactive.acquire());
+        QTRY_COMPARE(shown.count(), 1);
+    }
+
     void themeFallsBack() {
         QTemporaryDir dir;
         Theme theme(dir.path());
