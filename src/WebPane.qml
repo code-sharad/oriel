@@ -161,6 +161,8 @@ Item {
                 pane.failure = qsTr("The WhatsApp page stopped unexpectedly.")
             }
 
+            onZoomFactorChanged: backend.zoom = zoomFactor
+
             onPermissionRequested: function(request) {
                 const internal = backend.isWhatsAppUrl(request.origin)
                 const media = request.permissionType === WebEnginePermission.PermissionType.MediaAudioCapture
@@ -330,6 +332,7 @@ Item {
         p.downloadFinished.connect(pane.downloadFinished)
         viewLoader.sourceComponent = viewComponent
         pane.view = viewLoader.item
+        pane.view.zoomFactor = backend.zoom
         pane.view.url = "https://web.whatsapp.com/"
     }
 }

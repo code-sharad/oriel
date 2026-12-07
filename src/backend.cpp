@@ -11,6 +11,8 @@
 #include <QStandardPaths>
 #include <QUrlQuery>
 
+#include <cmath>
+
 namespace {
 const QString kNotificationsService = QStringLiteral("org.freedesktop.Notifications");
 const QString kNotificationsPath = QStringLiteral("/org/freedesktop/Notifications");
@@ -20,6 +22,10 @@ const QString kNotificationsInterface = QStringLiteral("org.freedesktop.Notifica
 const QString kDefaultAction = QStringLiteral("default");
 // How long a toast stays up, in milliseconds.
 const int kExpiry = 6000;
+
+// The range the zoom shortcuts already enforce.
+constexpr qreal kMinZoom = 0.5;
+constexpr qreal kMaxZoom = 3.0;
 
 // WhatsApp's own origins, shared by the QML-facing check and link parsing.
 bool isWhatsAppHost(const QUrl &url) {
@@ -66,6 +72,11 @@ Backend::Backend(const QString &settingsFile, QObject *parent)
         if (QFileInfo(installed).isExecutable())
             m_dismissCommand = installed;
     }
+
+    qreal savedZoom = m_settings.value("zoom", 1.0).toReal();
+    if (!std::isfinite(savedZoom))
+        savedZoom = 1.0;
+    m_zoom = qBound(kMinZoom, savedZoom, kMaxZoom);
 }
 
 bool Backend::hintDismissed() const {
@@ -241,6 +252,15 @@ void Backend::toggleMute() {
 
 void Backend::requestReload() {
     emit reloadRequested();
+}
+
+void Backend::setZoom(qreal zoom) {
+    const qreal clamped = qBound(kMinZoom, zoom, kMaxZoom);
+    if (qFuzzyCompare(m_zoom, clamped))
+        return;
+    m_zoom = clamped;
+    m_settings.setValue("zoom", m_zoom);
+    emit zoomChanged();
 }
 
 void Backend::clearNotifications() {

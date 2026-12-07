@@ -19,6 +19,7 @@ class Backend : public QObject {
     Q_PROPERTY(bool hintDismissed READ hintDismissed NOTIFY hintDismissedChanged)
     Q_PROPERTY(bool webEnabled READ webEnabled WRITE setWebEnabled NOTIFY webEnabledChanged)
     Q_PROPERTY(bool muted READ muted NOTIFY mutedChanged)
+    Q_PROPERTY(qreal zoom READ zoom WRITE setZoom NOTIFY zoomChanged)
 
 public:
     // Tests pass a temp settings file so they never touch the user's own.
@@ -75,6 +76,11 @@ public:
     // desktop and let the page know they were dismissed.
     Q_INVOKABLE void clearNotifications();
 
+    // The page's zoom, kept between launches. It is the one view setting a
+    // reader can tune to taste, so it belongs with the hint and the mute.
+    qreal zoom() const { return m_zoom; }
+    void setZoom(qreal zoom);
+
     // WhatsApp puts "(3)" in front of its title while three chats wait.
     static int unreadCount(const QString &title);
 
@@ -82,6 +88,7 @@ signals:
     void hintDismissedChanged();
     void webEnabledChanged();
     void mutedChanged();
+    void zoomChanged();
     void reloadRequested();
     void notificationClicked(const QString &tag);
     void notificationActionInvoked(const QString &tag, const QString &action);
@@ -100,6 +107,7 @@ private:
 
     QSettings m_settings;
     bool m_webEnabled = true;
+    qreal m_zoom = 1.0;
     QSet<QString> m_mutedTags;
     QDateTime m_mutedUntil;
     QTimer m_muteTimeout;

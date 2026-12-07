@@ -346,6 +346,26 @@ private slots:
         QVERIFY(!backend.muted());
     }
 
+    // The zoom a reader picks survives a restart, and never leaves the range
+    // the shortcuts allow.
+    void zoomIsRemembered() {
+        QTemporaryDir dir;
+        const QString settings = dir.filePath("settings.ini");
+        {
+            Backend backend(settings);
+            QCOMPARE(backend.zoom(), 1.0);
+            backend.setZoom(1.25);
+            QCOMPARE(backend.zoom(), 1.25);
+            backend.setZoom(9.0);
+            QCOMPARE(backend.zoom(), 3.0);
+            backend.setZoom(0.1);
+            QCOMPARE(backend.zoom(), 0.5);
+            backend.setZoom(1.5);
+        }
+        Backend reopened(settings);
+        QCOMPARE(reopened.zoom(), 1.5);
+    }
+
     // Setup adds its line only when no uncommented one exists, so running it
     // twice, or after a hand edit, changes nothing.
     void setupSeesAnExistingAutostart() {
