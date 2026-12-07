@@ -56,6 +56,7 @@ Relay is one background process; these commands talk to it.
 | `relay --toggle` | Show Relay, or hide it when it is in front |
 | `relay --hide` | Hide the window |
 | `relay --compose` | Show Relay and focus the message box |
+| `relay --setup` | Make Relay the `whatsapp://` handler and add it to Omarchy's autostart |
 | `relay whatsapp://send?phone=…` | Open that chat |
 
 ## Install
@@ -70,12 +71,22 @@ cmake --install build --prefix ~/.local
 It then appears in the app launcher as **Relay**. Run the install again after
 a change to update the copy there.
 
+Finish the desktop integration once:
+
+```sh
+relay --setup
+```
+
+That makes Relay the `whatsapp://` handler and adds its background start to
+`~/.config/hypr/autostart.lua` if it isn't there. It only appends; it never
+rewrites an existing config.
+
 Closing the window leaves Relay running in the background. Launching it again
 from the app launcher brings the same window back instantly; `Ctrl+Q` quits.
 
 ## Start with Omarchy
 
-Add this line to `~/.config/hypr/autostart.lua` to start Relay when you sign in:
+`relay --setup` adds this line to `~/.config/hypr/autostart.lua`:
 
 ```lua
 o.launch_on_start("relay --background")

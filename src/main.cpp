@@ -18,6 +18,7 @@
 
 #include "app/notificationicons.h"
 #include "backend.h"
+#include "setup.h"
 #include "singleinstance.h"
 #include "theme.h"
 #include "translator.h"
@@ -46,6 +47,12 @@ int main(int argc, char *argv[]) {
     // A look run is a separate, short-lived process: it must draw its own
     // window even while the user's Relay is still running in the background.
     const bool looking = qEnvironmentVariableIsSet("OMARCHY_LOOK_SCREENSHOT");
+
+    // `relay --setup` only registers the app with the desktop; it is not a
+    // launch, so it works whether or not Relay is already running.
+    if (!looking && app.arguments().contains(QStringLiteral("--setup")))
+        return runRelaySetup();
+
     const bool background = !looking && app.arguments().contains(QStringLiteral("--background"));
     const bool hide = !looking && app.arguments().contains(QStringLiteral("--hide"));
     const bool toggle = !looking && app.arguments().contains(QStringLiteral("--toggle"));

@@ -17,6 +17,7 @@
 #include <QtTest>
 
 #include "backend.h"
+#include "setup.h"
 #include "singleinstance.h"
 #include "theme.h"
 #include "translator.h"
@@ -331,6 +332,16 @@ private slots:
         QVERIFY(backend.muted());
         backend.toggleMute();
         QVERIFY(!backend.muted());
+    }
+
+    // Setup adds its line only when no uncommented one exists, so running it
+    // twice, or after a hand edit, changes nothing.
+    void setupSeesAnExistingAutostart() {
+        QVERIFY(hasRelayAutostart("o.launch_on_start(\"relay --background\")\n"));
+        QVERIFY(hasRelayAutostart("  o.launch_on_start('relay')\n"));
+        QVERIFY(!hasRelayAutostart("-- o.launch_on_start(\"relay --background\")\n"));
+        QVERIFY(!hasRelayAutostart("o.launch_on_start(\"my-service\")\n"));
+        QVERIFY(!hasRelayAutostart(""));
     }
 
     void themeFallsBack() {
