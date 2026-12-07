@@ -20,9 +20,9 @@ Relay is not made by, or affiliated with, WhatsApp or Meta.
   notification daemon with the sender's picture; clicking it brings Relay
   forward and opens the conversation. The toast also offers **Mark read** and
   **Mute chat**.
-- **A tray that knows the count.** The tray icon carries WhatsApp's unread
-  count in the theme's accent, and its menu opens Relay, reloads the page,
-  silences messages for an hour, or quits.
+- **A tray that knows the count.** Hovering the tray icon shows WhatsApp's
+  unread count, and its menu opens Relay, reloads the page, silences messages
+  for an hour, or quits.
 - **Downloads where they belong.** Files go to your Downloads folder, and a
   toast opens one or shows it in the file manager.
 - **Links leave the window.** WhatsApp's own pages stay inside Relay; anything

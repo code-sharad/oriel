@@ -4,14 +4,10 @@
 
 #include <QApplication>
 #include <QAction>
-#include <QColor>
 #include <QDir>
-#include <QFont>
 #include <QIcon>
 #include <QKeySequence>
 #include <QMenu>
-#include <QPainter>
-#include <QPixmap>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
@@ -25,42 +21,6 @@
 #include "singleinstance.h"
 #include "theme.h"
 #include "translator.h"
-
-namespace {
-
-// The tray icon with its unread count on a corner badge, drawn in the theme's
-// accent so a theme change recolours it like everything else. "99+" keeps a
-// four-digit count from shrinking the number past legibility.
-QIcon trayIcon(const QIcon &base, int unread, const QColor &accent, const QColor &onAccent) {
-    if (unread <= 0)
-        return base;
-
-    constexpr int kEdge = 64;
-    constexpr int kBadge = 30;
-    QPixmap canvas(kEdge, kEdge);
-    canvas.fill(Qt::transparent);
-    QPainter painter(&canvas);
-    painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-    const QPixmap icon = base.pixmap(kEdge, kEdge);
-    if (!icon.isNull())
-        painter.drawPixmap((kEdge - icon.width()) / 2, (kEdge - icon.height()) / 2, icon);
-
-    const QRect badge(kEdge - kBadge, 0, kBadge, kBadge);
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(accent);
-    painter.drawEllipse(badge);
-
-    const bool many = unread > 99;
-    QFont font = painter.font();
-    font.setBold(true);
-    font.setPixelSize(many ? 13 : 18);
-    painter.setFont(font);
-    painter.setPen(onAccent);
-    painter.drawText(badge, Qt::AlignCenter, many ? QStringLiteral("99+") : QString::number(unread));
-    return QIcon(canvas);
-}
-
-} // namespace
 
 int main(int argc, char *argv[]) {
     // Documents and settings share a name, so the profile under
@@ -146,14 +106,11 @@ int main(int argc, char *argv[]) {
         trayMenu.addSeparator();
         auto *quitAction = trayMenu.addAction(QString(), &app, [] { QCoreApplication::exit(0); });
 
-        const QIcon baseIcon = app.windowIcon();
-        // One update for everything the tray says: the badge and tooltip
-        // follow the unread count in the window title, and the mute entry
-        // follows the backend.
-        const auto updateTray = [&tray, &backend, &theme, window, baseIcon, muteAction] {
+        // One update for everything the tray says: the tooltip follows the
+        // unread count in the window title, and the mute entry follows the
+        // backend. The icon itself is left alone; the bar draws it as-is.
+        const auto updateTray = [&tray, &backend, window, muteAction] {
             const int unread = window ? Backend::unreadCount(window->title()) : 0;
-            tray.setIcon(trayIcon(baseIcon, unread, theme.accent(), theme.accentForeground()));
-
             QString tooltip = QCoreApplication::translate("Tray", "Relay");
             if (unread > 0)
                 tooltip = QCoreApplication::translate("Tray", "Relay — %1 unread").arg(unread);
@@ -176,7 +133,6 @@ int main(int argc, char *argv[]) {
         translateTray();
         QObject::connect(&translator, &Translator::changed, &trayMenu, translateTray);
         QObject::connect(&translator, &Translator::changed, &app, updateTray);
-        QObject::connect(&theme, &Theme::changed, &app, updateTray);
         QObject::connect(&backend, &Backend::mutedChanged, &app, updateTray);
         if (window)
             QObject::connect(window, &QWindow::windowTitleChanged, &app, updateTray);
