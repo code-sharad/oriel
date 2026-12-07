@@ -29,11 +29,12 @@ jobs:
         # here so this repository's tests can run on their own.
         run: |
           deps=()
-          if curl -fsSL "https://raw.githubusercontent.com/omacom/omarchy-pkgs/master/pkgbuilds/${{ github.event.repository.name }}/PKGBUILD" -o "$RUNNER_TEMP/PKGBUILD"; then
+          if curl -fsSL "https://raw.githubusercontent.com/omacom/omarchy-pkgs/master/pkgbuilds/${{ github.event.repository.name }}/PKGBUILD" -o "$RUNNER_TEMP/PKGBUILD" 2>/dev/null; then
             source "$RUNNER_TEMP/PKGBUILD"
             deps=("${depends[@]}" "${makedepends[@]}" "${checkdepends[@]}")
           else
-            deps=(qt6-base qt6-declarative qt6-quickcontrols2 qt6-svg qt6-webengine)
+            # Quick Controls 2 is part of qt6-declarative on Arch.
+            deps=(qt6-base qt6-declarative qt6-svg qt6-webengine)
           fi
           pacman -S --noconfirm --needed base-devel cmake dbus "${deps[@]%%[<>=]*}"
 
