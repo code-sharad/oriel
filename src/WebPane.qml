@@ -53,6 +53,19 @@ Item {
             + " if (box) box.focus();"
             + " })()")
     }
+
+    // Spellcheck follows the Omarchy language. English stays on as a fallback
+    // so a language whose dictionary is not installed still underlines typos.
+    function applySpellCheck(profile) {
+        if (!profile)
+            return
+        const language = translator.language
+        const languages = language.length > 0 ? [language] : []
+        if (!languages.includes("en-US"))
+            languages.push("en-US")
+        profile.spellCheckLanguages = languages
+        profile.spellCheckEnabled = true
+    }
     function zoomIn() { if (pane.view) pane.view.zoomFactor = Math.min(pane.view.zoomFactor + 0.1, 3.0) }
     function zoomOut() { if (pane.view) pane.view.zoomFactor = Math.max(pane.view.zoomFactor - 0.1, 0.5) }
     function resetZoom() { if (pane.view) pane.view.zoomFactor = 1.0 }
@@ -184,6 +197,21 @@ Item {
         id: contextMenu
         property var request: null
 
+        // Right-clicking a misspelled word offers the page's corrections
+        // before the usual actions, as Chromium's own menu would.
+        Repeater {
+            model: contextMenu.request ? contextMenu.request.spellCheckerSuggestions : []
+            MenuItem {
+                required property string modelData
+                text: modelData
+                onTriggered: pane.view.replaceMisspelledWord(modelData)
+            }
+        }
+        MenuSeparator {
+            visible: contextMenu.request
+                     && contextMenu.request.spellCheckerSuggestions.length > 0
+        }
+
         MenuItem {
             text: qsTr("Copy")
             enabled: contextMenu.request !== null && contextMenu.request.selectedText.length > 0
@@ -220,6 +248,14 @@ Item {
         MenuItem {
             text: qsTr("Reset zoom")
             onTriggered: pane.resetZoom()
+        }
+    }
+
+    Connections {
+        target: translator
+
+        function onChanged() {
+            pane.applySpellCheck(pane.profile)
         }
     }
 
@@ -275,6 +311,7 @@ Item {
             return
         }
         pane.profile = p
+        pane.applySpellCheck(p)
         p.downloadPath = backend.downloadsFolder()
         // Grant desktop notifications up front. WhatsApp only asks for the
         // browser permission from its own settings, and a profile that never
