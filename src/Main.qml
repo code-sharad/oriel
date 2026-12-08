@@ -13,7 +13,7 @@ ApplicationWindow {
     visible: !startHidden
     // WhatsApp puts its unread count in the page title, so the window and the
     // dock follow it. Before the page has a title, the app's own name.
-    title: win.page && win.page.pageTitle.length > 0 ? win.page.pageTitle : "Relay"
+    title: win.page && win.page.pageTitle.length > 0 ? win.page.pageTitle : "Oriel"
     color: theme.background
 
     Material.theme: theme.light ? Material.Light : Material.Dark
@@ -30,7 +30,7 @@ ApplicationWindow {
             webLoader.item.openWhatsAppUrl(url)
     }
 
-    // `relay --compose` puts the cursor in the open chat's message box.
+    // `oriel --compose` puts the cursor in the open chat's message box.
     function focusComposer() {
         if (webLoader.item)
             webLoader.item.focusComposer()
@@ -270,7 +270,7 @@ ApplicationWindow {
             Label {
                 Layout.topMargin: 12
                 Layout.preferredWidth: 440
-                text: qsTr("Closing the window keeps Relay running, so messages can still reach you. Use Ctrl+Q to quit.")
+                text: qsTr("Closing the window keeps Oriel running, so messages can still reach you. Use Ctrl+Q to quit.")
                 color: theme.colors.dark_foreground || theme.foreground
                 wrapMode: Text.Wrap
                 font.pixelSize: 13
@@ -278,7 +278,7 @@ ApplicationWindow {
 
             Label {
                 Layout.preferredWidth: 440
-                text: qsTr("Relay only shows WhatsApp Web; your messages stay end-to-end encrypted by WhatsApp.")
+                text: qsTr("Oriel only shows WhatsApp Web; your messages stay end-to-end encrypted by WhatsApp.")
                 color: theme.colors.dark_foreground || theme.foreground
                 wrapMode: Text.Wrap
                 font.pixelSize: 13

@@ -1,13 +1,13 @@
 // A browser keeps https:// links to itself, so a page's WhatsApp community or
-// chat button opens a tab instead of Relay. Relay owns whatsapp://, so turn
+// chat button opens a tab instead of Oriel. Oriel owns whatsapp://, so turn
 // the WhatsApp links this page clicks into that scheme; the desktop handler
-// then brings Relay forward with the same chat, invite, or message.
+// then brings Oriel forward with the same chat, invite, or message.
 //
 // Only plain clicks on links are touched. Ctrl-click, middle-click, and any
 // other link on the page are left alone.
 
 (() => {
-  function relayUrl(url) {
+  function orielUrl(url) {
     const host = url.hostname.toLowerCase();
 
     // A group or community invite code.
@@ -51,12 +51,12 @@
       return;
     }
 
-    const relay = relayUrl(target);
-    if (!relay)
+    const oriel = orielUrl(target);
+    if (!oriel)
       return;
 
     event.preventDefault();
     event.stopPropagation();
-    window.location.href = relay;
+    window.location.href = oriel;
   }, true);
 })();

@@ -5,7 +5,7 @@
 
 // Turns a web notification's icon into a file the desktop notification daemon
 // can show. Qt's QML WebEngineNotification type has no icon property, so this
-// bridge stays in the app rather than relay_core: the tests never need
+// bridge stays in the app rather than oriel_core: the tests never need
 // WebEngine, and neither does anything that turns a notification into D-Bus.
 class NotificationIcons : public QObject {
     Q_OBJECT

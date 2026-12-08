@@ -11,7 +11,7 @@
 #include <QUrl>
 #include <QVariantMap>
 
-// Relay's state outside the web page: the first-run hint, the web view switch
+// Oriel's state outside the web page: the first-run hint, the web view switch
 // the tests turn off, external links, and the bridge between a web
 // notification and the desktop's notification daemon.
 class Backend : public QObject {
@@ -40,12 +40,16 @@ public:
 
     // A whatsapp://, wa.me, or api.whatsapp.com link as the equivalent
     // web.whatsapp.com page, or an invalid URL when the argument is not a
-    // link Relay can open.
+    // link Oriel can open.
     static QUrl webWhatsAppUrl(const QString &argument);
 
     Q_INVOKABLE QString downloadsFolder() const;
     // The Chromium profile (login, local storage, cache) lives here.
     Q_INVOKABLE QString profileFolder() const;
+    // Where Oriel keeps its files. Static so startup can import Relay's data
+    // before this object reads the settings.
+    static QString profilePath();
+    static QString settingsPath();
 
     // A message notification. The tag names the conversation, so a newer
     // message replaces its toast; iconPath is an image file the desktop can
@@ -58,7 +62,7 @@ public:
     Q_INVOKABLE void notifyDownload(const QString &title, const QString &fileName,
                                     const QString &filePath);
     // WhatsApp needs the phone again, or the connection has been failing.
-    // Either toast brings Relay forward.
+    // Either toast brings Oriel forward.
     Q_INVOKABLE void notifyLinkNeeded();
     Q_INVOKABLE void notifyOffline();
 
@@ -81,7 +85,7 @@ public:
     // The tray's Reload, so the window does not have to be in front first.
     Q_INVOKABLE void requestReload();
 
-    // Opening Relay means the toasts have been seen: close them on the
+    // Opening Oriel means the toasts have been seen: close them on the
     // desktop and let the page know they were dismissed.
     Q_INVOKABLE void clearNotifications();
 

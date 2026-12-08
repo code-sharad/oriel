@@ -129,7 +129,7 @@ Item {
     // WebEngineProfile type is incognito, which WhatsApp refuses to log into.
     WebEngineProfilePrototype {
         id: profilePrototype
-        storageName: "relay"
+        storageName: "oriel"
         persistentStoragePath: backend.profileFolder() + "/storage"
         cachePath: backend.profileFolder() + "/cache"
         // WhatsApp keeps the login in cookies and IndexedDB, so both must
@@ -141,7 +141,7 @@ Item {
     function showNotification(notification) {
         // A tag names the conversation; without one, every message gets its
         // own key so a click can still be routed back.
-        const key = notification.tag.length > 0 ? notification.tag : "relay-" + (++pane.notificationSeq)
+        const key = notification.tag.length > 0 ? notification.tag : "oriel-" + (++pane.notificationSeq)
         pane.liveNotifications[key] = notification
         notification.closed.connect(function() {
             if (pane.liveNotifications[key] === notification)
@@ -402,7 +402,7 @@ Item {
             Label {
                 Layout.preferredWidth: 440
                 visible: sharePopup.settled && screenList.count === 0 && windowList.count === 0
-                text: qsTr("This browser can't list screens or windows on this system, so Relay can't start a share. You can share your screen from WhatsApp Web in your browser instead.")
+                text: qsTr("This browser can't list screens or windows on this system, so Oriel can't start a share. You can share your screen from WhatsApp Web in your browser instead.")
                 color: theme.colors.dark_foreground || theme.foreground
                 wrapMode: Text.Wrap
             }
@@ -440,7 +440,7 @@ Item {
             if (!notification)
                 return
             delete pane.liveNotifications[tag]
-            // The others were seen too, now that Relay is coming forward.
+            // The others were seen too, now that Oriel is coming forward.
             backend.clearNotifications()
             pane.activated()
             notification.click()
@@ -476,7 +476,7 @@ Item {
     Component.onCompleted: {
         const p = profilePrototype.instance()
         if (!p) {
-            pane.failure = qsTr("Relay couldn't open its WhatsApp profile.")
+            pane.failure = qsTr("Oriel couldn't open its WhatsApp profile.")
             return
         }
         pane.profile = p

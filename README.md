@@ -1,42 +1,42 @@
-# Relay
+# Oriel
 
-![Relay showing the WhatsApp Web login screen](docs/relay.png)
+![Oriel showing the WhatsApp Web login screen](docs/oriel.png)
 
-WhatsApp Web in a native window on Omarchy. Relay is a small Qt Quick window
+WhatsApp Web in a native window on Omarchy. Oriel is a small Qt Quick window
 around what you already use in a browser: it keeps its own WhatsApp login,
 turns messages into desktop notifications, and follows the desktop's theme
 and language.
 
-Relay is not made by, or affiliated with, WhatsApp or Meta.
+Oriel is not made by, or affiliated with, WhatsApp or Meta.
 
 ## What it does
 
 - **Stays signed in.** The WhatsApp session is kept in a profile of its own,
   like a browser's, so the phone only has to scan the code once.
-- **Stays ready.** Closing the window hides Relay instead of quitting. The
+- **Stays ready.** Closing the window hides Oriel instead of quitting. The
   page, login, and connection stay warm, so the next launch from the app
   launcher is instant. Use `Ctrl+Q` when you really want to quit.
 - **Native notifications.** A message shows up through the desktop's
-  notification daemon with the sender's picture; clicking it brings Relay
+  notification daemon with the sender's picture; clicking it brings Oriel
   forward and opens the conversation. The toast also offers **Mark read** and
   **Mute chat**.
 - **Speaks up when it matters.** If WhatsApp loses its link to your phone, or
   cannot reach the network after several retries, a toast says so and opens
-  Relay.
+  Oriel.
 - **A tray that knows the count.** Hovering the tray icon shows WhatsApp's
-  unread count, and its menu opens Relay, reloads the page, silences messages
+  unread count, and its menu opens Oriel, reloads the page, silences messages
   for an hour, or quits.
 - **Screen sharing in calls.** Where the browser can list sources, the call's
-  share button shows your screens and windows in Relay. This QtWebEngine build
-  lists none on Wayland, so Relay says so instead of showing an empty picker.
-- **Calls work.** Voice and video calls run in the page. Relay switches on the
+  share button shows your screens and windows in Oriel. This QtWebEngine build
+  lists none on Wayland, so Oriel says so instead of showing an empty picker.
+- **Calls work.** Voice and video calls run in the page. Oriel switches on the
   browser feature WhatsApp's call check asks for, which Chromium leaves off
   for a page WhatsApp has not cross-origin isolated.
 - **Downloads where they belong.** Files go to your Downloads folder, and a
   toast opens one or shows it in the file manager.
-- **Links leave the window.** WhatsApp's own pages stay inside Relay; anything
+- **Links leave the window.** WhatsApp's own pages stay inside Oriel; anything
   else opens in your default browser. A `whatsapp://`, `wa.me`, or
-  `chat.whatsapp.com` link from anywhere starts Relay and opens that chat or
+  `chat.whatsapp.com` link from anywhere starts Oriel and opens that chat or
   invite.
 - **Follows Omarchy.** Colors, corners, and language come live from the current
   theme and the language picked under Setup > Region > Language. Message
@@ -53,83 +53,95 @@ Relay is not made by, or affiliated with, WhatsApp or Meta.
 | `Ctrl++` or `Ctrl+=` | Zoom in |
 | `Ctrl+-` | Zoom out |
 | `Ctrl+0` | Reset zoom |
-| `Ctrl+W` | Hide the window (Relay keeps running) |
+| `Ctrl+W` | Hide the window (Oriel keeps running) |
 | `Ctrl+Q` | Quit |
 
 ## Commands
 
-Relay is one background process; these commands talk to it.
+Oriel is one background process; these commands talk to it.
 
 | Command | Action |
 | --- | --- |
-| `relay` | Open Relay, or bring it forward |
-| `relay --background` | Load WhatsApp out of sight |
-| `relay --toggle` | Show Relay, or hide it when it is in front |
-| `relay --hide` | Hide the window |
-| `relay --compose` | Show Relay and focus the message box |
-| `relay --setup` | Make Relay the `whatsapp://` handler and add it to Omarchy's autostart |
-| `relay whatsapp://send?phone=…` | Open that chat |
-| `relay https://chat.whatsapp.com/<code>` | Join that group or community |
+| `oriel` | Open Oriel, or bring it forward |
+| `oriel --background` | Load WhatsApp out of sight |
+| `oriel --toggle` | Show Oriel, or hide it when it is in front |
+| `oriel --hide` | Hide the window |
+| `oriel --compose` | Show Oriel and focus the message box |
+| `oriel --setup` | Make Oriel the `whatsapp://` handler and add it to Omarchy's autostart |
+| `oriel whatsapp://send?phone=…` | Open that chat |
+| `oriel https://chat.whatsapp.com/<code>` | Join that group or community |
 
 ## Notifications
 
 Omarchy's notification daemon decides what reaches the screen. **Do Not
-Disturb** and a fullscreen window silence Relay's toasts and keep them in
-history, exactly as they do for any other app; Relay does not duplicate that
+Disturb** and a fullscreen window silence Oriel's toasts and keep them in
+history, exactly as they do for any other app; Oriel does not duplicate that
 switch. The tray's **Mute for 1 hour** is narrower: it stops only WhatsApp
 message toasts, while downloads and the link/connection notices still arrive.
 
 ## Install
 
-Relay is not packaged yet. Build it and install it for your user:
+Oriel is not packaged yet. Build it and install it for your user:
 
 ```sh
 cmake -B build
 cmake --install build --prefix ~/.local
 ```
 
-It then appears in the app launcher as **Relay**. Run the install again after
+It then appears in the app launcher as **Oriel**. Run the install again after
 a change to update the copy there.
 
 Finish the desktop integration once:
 
 ```sh
-relay --setup
+oriel --setup
 ```
 
-That makes Relay the `whatsapp://` handler and adds its background start to
-`~/.config/hypr/autostart.lua` if it isn't there. It only appends; it never
-rewrites an existing config.
+That makes Oriel the `whatsapp://` handler and puts its background start in
+`~/.config/hypr/autostart.lua`. An old Relay line is replaced; otherwise a
+missing line is added.
 
-Closing the window leaves Relay running in the background. Launching it again
+Closing the window leaves Oriel running in the background. Launching it again
 from the app launcher brings the same window back instantly; `Ctrl+Q` quits.
+
+## Upgrading from Relay
+
+Oriel was renamed from Relay. On its first start it copies the old WhatsApp
+login and settings from `~/.local/share/relay` and `~/.config/relay` when
+Oriel has no profile yet; nothing is deleted. Quit Relay before launching
+Oriel, then remove those old directories once the login works.
+
+Two things move by hand: load the browser extension again from
+`~/.local/share/oriel/browser-extension`, and change any Hyprland rule or
+binding that names `relay` to `oriel` (`class = "^oriel$"`, `oriel --toggle`,
+`oriel --compose`).
 
 ## Start with Omarchy
 
-`relay --setup` adds this line to `~/.config/hypr/autostart.lua`:
+`oriel --setup` adds this line to `~/.config/hypr/autostart.lua`:
 
 ```lua
-o.launch_on_start("relay --background")
+o.launch_on_start("oriel --background")
 ```
 
 Optionally, bind the toggle and compose commands:
 
 ```lua
-o.bind("SUPER + SHIFT + W", "Relay", "relay --toggle")
-o.bind("SUPER + SHIFT + M", "Message in Relay", "relay --compose")
+o.bind("SUPER + SHIFT + W", "Oriel", "oriel --toggle")
+o.bind("SUPER + SHIFT + M", "Message in Oriel", "oriel --compose")
 ```
 
-`--toggle` gives Relay the everyday scratchpad feel: one key shows it, the
+`--toggle` gives Oriel the everyday scratchpad feel: one key shows it, the
 same key hides it, and the page stays loaded in between.
 
 ## Hyprland
 
-Relay can follow Omarchy's window opacity like the rest of the desktop. Add
-the line from `share/hypr/relay.lua` (installed under
-`~/.local/share/relay/relay.lua`) to `~/.config/hypr/hyprland.lua`:
+Oriel can follow Omarchy's window opacity like the rest of the desktop. Add
+the line from `share/hypr/oriel.lua` (installed under
+`~/.local/share/oriel/oriel.lua`) to `~/.config/hypr/hyprland.lua`:
 
 ```lua
-o.transparent_window({ class = "^relay$" })
+o.transparent_window({ class = "^oriel$" })
 ```
 
 It then goes opaque or glassy with **Appearance > Windows > Window Opacity**.
@@ -137,28 +149,28 @@ It then goes opaque or glassy with **Appearance > Windows > Window Opacity**.
 ## Opening WhatsApp links from a browser
 
 A browser keeps `https://` links to itself, so a page's WhatsApp community or
-chat button opens a tab rather than Relay. Relay already owns
+chat button opens a tab rather than Oriel. Oriel already owns
 `whatsapp://`; the small extension in
-`~/.local/share/relay/browser-extension` turns those clicks into that scheme:
+`~/.local/share/oriel/browser-extension` turns those clicks into that scheme:
 
 1. Open `brave://extensions` (or `chrome://extensions`).
 2. Turn on **Developer mode**.
-3. Choose **Load unpacked** and select `~/.local/share/relay/browser-extension`.
+3. Choose **Load unpacked** and select `~/.local/share/oriel/browser-extension`.
 
 It rewrites only WhatsApp links (`chat.whatsapp.com`, `wa.me`,
 `api.whatsapp.com/send`, and `web.whatsapp.com/accept`) on a plain left
 click; other links, and Ctrl-click or middle-click, are untouched. It needs
-`relay --setup` so the system knows Relay handles `whatsapp://`.
+`oriel --setup` so the system knows Oriel handles `whatsapp://`.
 
 If you control the page, link to `whatsapp://chat?code=<code>` directly and
 the extension is not needed.
 
-Relay loads WhatsApp out of sight and can show desktop notifications with its
-window closed. Open Relay from the launcher to bring the loaded page forward.
-The Relay icon stays in the system tray while its window is hidden. Use its
-menu to reopen Relay or quit and stop receiving notifications.
+Oriel loads WhatsApp out of sight and can show desktop notifications with its
+window closed. Open Oriel from the launcher to bring the loaded page forward.
+The Oriel icon stays in the system tray while its window is hidden. Use its
+menu to reopen Oriel or quit and stop receiving notifications.
 Keep WhatsApp linked and enable desktop notifications in WhatsApp Web's
-settings. If you open Relay immediately after signing in, the initial sync may
+settings. If you open Oriel immediately after signing in, the initial sync may
 still be in progress.
 
 ## Build and test
@@ -177,23 +189,23 @@ what catches a page component that no longer compiles.
 
 ## Where your data lives
 
-- Login, cookies, and cache: `~/.local/share/relay`
+- Login, cookies, and cache: `~/.local/share/oriel`
 - Settings (the first-run hint and the page zoom):
-  `~/.config/relay/relay.conf`
+  `~/.config/oriel/oriel.conf`
 - Downloads: `~/Downloads`
 
 Nothing is sent anywhere except to WhatsApp itself.
 
 ## Limitations
 
-- Relay is WhatsApp Web in a window, not a new client: your phone must stay
+- Oriel is WhatsApp Web in a window, not a new client: your phone must stay
   linked, and message history stays on the phone.
 - While the window is hidden, the Chromium page stays in memory (roughly
   300–400 MB) so that reopening and notifications are instant.
 - Voice and video calls use the page's WebRTC, so they need a microphone and
-  camera. Relay asks for those only for WhatsApp's own pages.
+  camera. Oriel asks for those only for WhatsApp's own pages.
 - Screen sharing depends on QtWebEngine listing sources. Version 6.140 lists
-  none on Wayland even though the compositor's portal works, so Relay cannot
+  none on Wayland even though the compositor's portal works, so Oriel cannot
   start a share there; sharing from WhatsApp Web in a browser still works.
-- WhatsApp can change the web page at any time. When it does, Relay may need an
+- WhatsApp can change the web page at any time. When it does, Oriel may need an
   update.

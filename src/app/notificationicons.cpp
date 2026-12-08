@@ -18,7 +18,7 @@ constexpr int kEdge = 96;
 NotificationIcons::NotificationIcons(QObject *parent) : QObject(parent) {
     QString base = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
     if (base.isEmpty())
-        base = QDir::tempPath() + "/relay-cache";
+        base = QDir::tempPath() + "/oriel-cache";
     m_folder = base + "/notifications";
     QDir folder(m_folder);
     folder.mkpath(".");

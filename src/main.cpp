@@ -1,4 +1,4 @@
-// Relay — WhatsApp Web in a native Omarchy window.
+// Oriel — WhatsApp Web in a native Omarchy window.
 
 #include <QtWebEngineQuick/QtWebEngineQuick>
 
@@ -12,6 +12,7 @@
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QStandardPaths>
 #include <QSystemTrayIcon>
 #include <QTimer>
 #include <QUrl>
@@ -19,6 +20,7 @@
 #include "app/notificationicons.h"
 #include "app/screenshare.h"
 #include "backend.h"
+#include "migration.h"
 #include "setup.h"
 #include "singleinstance.h"
 #include "theme.h"
@@ -40,33 +42,33 @@ int main(int argc, char *argv[]) {
     }
 
     // Documents and settings share a name, so the profile under
-    // ~/.local/share/relay and the launcher entry under /usr/share agree.
-    QCoreApplication::setApplicationName("relay");
-    QCoreApplication::setOrganizationName("relay");
+    // ~/.local/share/oriel and the launcher entry under /usr/share agree.
+    QCoreApplication::setApplicationName("oriel");
+    QCoreApplication::setOrganizationName("oriel");
 
     QApplication app(argc, argv);
     app.setApplicationVersion("0.1.0");
 
-    // Matches the window to relay.desktop, so the compositor (Wayland app_id)
+    // Matches the window to oriel.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers
     // a run from build/, and needs qt6-svg's icon engine.
-    app.setDesktopFileName("relay");
-    app.setWindowIcon(QIcon::fromTheme("relay", QIcon(":/relay.svg")));
+    app.setDesktopFileName("oriel");
+    app.setWindowIcon(QIcon::fromTheme("oriel", QIcon(":/oriel.svg")));
 
     QQuickStyle::setStyle("Material");
 
-    // Closing the window hides Relay, so the page, login, and socket stay warm
+    // Closing the window hides Oriel, so the page, login, and socket stay warm
     // for the next launch; quitting is an explicit action.
     app.setQuitOnLastWindowClosed(false);
 
     // A look run is a separate, short-lived process: it must draw its own
-    // window even while the user's Relay is still running in the background.
+    // window even while the user's Oriel is still running in the background.
     const bool looking = qEnvironmentVariableIsSet("OMARCHY_LOOK_SCREENSHOT");
 
-    // `relay --setup` only registers the app with the desktop; it is not a
-    // launch, so it works whether or not Relay is already running.
+    // `oriel --setup` only registers the app with the desktop; it is not a
+    // launch, so it works whether or not Oriel is already running.
     if (!looking && app.arguments().contains(QStringLiteral("--setup")))
-        return runRelaySetup();
+        return runOrielSetup();
 
     const bool background = !looking && app.arguments().contains(QStringLiteral("--background"));
     const bool hide = !looking && app.arguments().contains(QStringLiteral("--hide"));
@@ -100,6 +102,17 @@ int main(int argc, char *argv[]) {
     if (!looking && !instance.acquire(request))
         return 0;
 
+    // One-time rename import: Oriel takes over Relay's linked session and
+    // settings. The old names are literal because they are the files being
+    // imported; nothing new is written under them.
+    if (!looking) {
+        importLegacyRelayData(
+            QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/relay",
+            Backend::profilePath(),
+            QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/relay/relay.conf",
+            Backend::settingsPath());
+    }
+
     // Installed before anything is translated, and every qsTr() binding is
     // re-evaluated when the Omarchy language changes.
     Translator translator;
@@ -130,7 +143,7 @@ int main(int argc, char *argv[]) {
         return 1;
 
     // The launcher and tray both bring the existing window forward. Opening
-    // Relay also means its toasts have been seen, so none are left behind.
+    // Oriel also means its toasts have been seen, so none are left behind.
     const auto showWindow = [&engine, &backend] {
         backend.clearNotifications();
         if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst())) {
@@ -215,9 +228,9 @@ int main(int argc, char *argv[]) {
         // backend. The icon itself is left alone; the bar draws it as-is.
         const auto updateTray = [&tray, &backend, window, muteAction] {
             const int unread = window ? Backend::unreadCount(window->title()) : 0;
-            QString tooltip = QCoreApplication::translate("Tray", "Relay");
+            QString tooltip = QCoreApplication::translate("Tray", "Oriel");
             if (unread > 0)
-                tooltip = QCoreApplication::translate("Tray", "Relay — %1 unread").arg(unread);
+                tooltip = QCoreApplication::translate("Tray", "Oriel — %1 unread").arg(unread);
             if (backend.muted())
                 tooltip += QCoreApplication::translate("Tray", " (muted)");
             tray.setToolTip(tooltip);

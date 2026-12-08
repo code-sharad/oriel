@@ -41,6 +41,6 @@ bool SingleInstance::acquire(const QString &request) {
     // otherwise keep every launch from owning the window.
     QLocalServer::removeServer(m_name);
     if (!m_server.listen(m_name))
-        qWarning("Relay could not claim its local socket; a second launch may open another window.");
+        qWarning("Oriel could not claim its local socket; a second launch may open another window.");
     return true;
 }

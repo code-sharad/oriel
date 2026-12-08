@@ -37,13 +37,10 @@ bool isWhatsAppHost(const QUrl &url) {
 }
 } // namespace
 
-// The settings live under ~/.config/relay unless a test hands over its own.
+// The settings live under ~/.config/oriel unless a test hands over its own.
 Backend::Backend(const QString &settingsFile, QObject *parent)
     : QObject(parent),
-      m_settings(settingsFile.isEmpty()
-                     ? QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/relay/relay.conf"
-                     : settingsFile,
-                 QSettings::IniFormat) {
+      m_settings(settingsFile.isEmpty() ? settingsPath() : settingsFile, QSettings::IniFormat) {
     // The daemon tells every client about every notification, so filter in the
     // slots rather than relying on the service name.
     QDBusConnection bus = QDBusConnection::sessionBus();
@@ -186,8 +183,16 @@ QString Backend::downloadsFolder() const {
     return QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
 }
 
+QString Backend::profilePath() {
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/oriel";
+}
+
+QString Backend::settingsPath() {
+    return QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/oriel/oriel.conf";
+}
+
 QString Backend::profileFolder() const {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/relay";
+    return profilePath();
 }
 
 void Backend::notifyMessage(const QString &title, const QString &message, const QString &tag,
@@ -202,9 +207,9 @@ void Backend::notifyMessage(const QString &title, const QString &message, const 
         QStringLiteral("mute"), tr("Mute chat"),
     };
     const QVariantMap hints{
-        {"desktop-entry", QStringLiteral("relay")},
+        {"desktop-entry", QStringLiteral("oriel")},
         {"category", QStringLiteral("im.received")},
-        {"image-path", iconPath.isEmpty() ? QStringLiteral("relay") : iconPath},
+        {"image-path", iconPath.isEmpty() ? QStringLiteral("oriel") : iconPath},
     };
     send(title, message, actions, hints, m_idsByTag.value(tag, 0), tag, {});
 }
@@ -215,33 +220,33 @@ void Backend::notifyDownload(const QString &title, const QString &fileName, cons
         QStringLiteral("folder"), tr("Show in folder"),
     };
     const QVariantMap hints{
-        {"desktop-entry", QStringLiteral("relay")},
+        {"desktop-entry", QStringLiteral("oriel")},
         {"category", QStringLiteral("transfer.complete")},
-        {"image-path", QStringLiteral("relay")},
+        {"image-path", QStringLiteral("oriel")},
     };
     send(title, fileName, actions, hints, 0, {}, filePath);
 }
 
 void Backend::notifyLinkNeeded() {
     const QVariantMap hints{
-        {"desktop-entry", QStringLiteral("relay")},
+        {"desktop-entry", QStringLiteral("oriel")},
         {"category", QStringLiteral("device")},
-        {"image-path", QStringLiteral("relay")},
+        {"image-path", QStringLiteral("oriel")},
     };
     send(tr("Link your phone"),
-         tr("Scan the QR code in Relay to use WhatsApp again."),
-         {kDefaultAction, tr("Open Relay")}, hints, m_statusId, {}, {}, true);
+         tr("Scan the QR code in Oriel to use WhatsApp again."),
+         {kDefaultAction, tr("Open Oriel")}, hints, m_statusId, {}, {}, true);
 }
 
 void Backend::notifyOffline() {
     const QVariantMap hints{
-        {"desktop-entry", QStringLiteral("relay")},
+        {"desktop-entry", QStringLiteral("oriel")},
         {"category", QStringLiteral("device")},
-        {"image-path", QStringLiteral("relay")},
+        {"image-path", QStringLiteral("oriel")},
     };
     send(tr("Can't reach WhatsApp"),
-         tr("Check your connection. Relay keeps retrying."),
-         {kDefaultAction, tr("Open Relay")}, hints, m_statusId, {}, {}, true);
+         tr("Check your connection. Oriel keeps retrying."),
+         {kDefaultAction, tr("Open Oriel")}, hints, m_statusId, {}, {}, true);
 }
 
 bool Backend::titleIsLinked(const QString &title) const {
@@ -357,7 +362,7 @@ void Backend::send(const QString &title, const QString &message, const QStringLi
                    const QString &path, bool status) {
     QDBusMessage call = QDBusMessage::createMethodCall(
         kNotificationsService, kNotificationsPath, kNotificationsInterface, QStringLiteral("Notify"));
-    call << QStringLiteral("Relay") << replaces << QStringLiteral("relay")
+    call << QStringLiteral("Oriel") << replaces << QStringLiteral("oriel")
          << title << message << actions << QVariant::fromValue(hints) << kExpiry;
 
     // No interface object: its isValid() introspects the daemon on every
@@ -373,7 +378,7 @@ void Backend::send(const QString &title, const QString &message, const QStringLi
         m_summariesById.insert(id, title);
         if (status) {
             // Only one status toast is wanted at a time; a newer one replaces
-            // the old, whose id must stop opening Relay.
+            // the old, whose id must stop opening Oriel.
             if (m_statusId != 0 && m_statusId != id)
                 m_statusIds.remove(m_statusId);
             m_statusId = id;
@@ -406,7 +411,7 @@ void Backend::handleActionInvoked(uint id, const QString &action) {
     if (m_statusIds.remove(id)) {
         if (m_statusId == id)
             m_statusId = 0;
-        // A status toast has one job: bring Relay forward so the phone can be
+        // A status toast has one job: bring Oriel forward so the phone can be
         // linked or the connection can be watched.
         emit showRequested();
         return;

@@ -1,6 +1,7 @@
 #include <QDBusConnection>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalServer>
@@ -17,6 +18,7 @@
 #include <QtTest>
 
 #include "backend.h"
+#include "migration.h"
 #include "setup.h"
 #include "singleinstance.h"
 #include "theme.h"
@@ -168,7 +170,7 @@ QMap<QString, bool> translatables(const QString &folder, QStringList *problems) 
 
 } // namespace
 
-class RelayTests : public QObject {
+class OrielTests : public QObject {
     Q_OBJECT
 
 private slots:
@@ -209,13 +211,13 @@ private slots:
         Backend backend(dir.filePath("settings.ini"));
         QCOMPARE(backend.downloadsFolder(), QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
         QVERIFY(!backend.profileFolder().isEmpty());
-        QCOMPARE(backend.profileFolder(), QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/relay");
+        QCOMPARE(backend.profileFolder(), QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/oriel");
     }
 
     // A second launch, from the launcher or a notification, must reach the
     // process that already holds the login instead of starting another one.
     void aSecondLaunchFindsTheRunningInstance() {
-        const QString name = "relay-tests-" + QString::number(QCoreApplication::applicationPid());
+        const QString name = "oriel-tests-" + QString::number(QCoreApplication::applicationPid());
         SingleInstance owner(name);
         QVERIFY(owner.acquire());
         QSignalSpy shown(&owner, &SingleInstance::showRequested);
@@ -225,7 +227,7 @@ private slots:
     }
 
     void aBackgroundLaunchDoesNotShowTheRunningInstance() {
-        const QString name = "relay-background-tests-" + QString::number(QCoreApplication::applicationPid());
+        const QString name = "oriel-background-tests-" + QString::number(QCoreApplication::applicationPid());
         SingleInstance owner(name);
         QVERIFY(owner.acquire());
         QSignalSpy shown(&owner, &SingleInstance::showRequested);
@@ -239,7 +241,7 @@ private slots:
     // A link launch hands the running instance one URL, not just a request
     // for the window.
     void aLinkFindsTheRunningInstance() {
-        const QString name = "relay-link-tests-" + QString::number(QCoreApplication::applicationPid());
+        const QString name = "oriel-link-tests-" + QString::number(QCoreApplication::applicationPid());
         SingleInstance owner(name);
         QVERIFY(owner.acquire());
         QSignalSpy opened(&owner, &SingleInstance::openRequested);
@@ -251,7 +253,7 @@ private slots:
 
     // Each second-launch verb reaches the owning window as its own signal.
     void commandsReachTheRunningInstance() {
-        const QString name = "relay-command-tests-" + QString::number(QCoreApplication::applicationPid());
+        const QString name = "oriel-command-tests-" + QString::number(QCoreApplication::applicationPid());
         SingleInstance owner(name);
         QVERIFY(owner.acquire());
         QSignalSpy shown(&owner, &SingleInstance::showRequested);
@@ -309,7 +311,7 @@ private slots:
         QVERIFY(!Backend::webWhatsAppUrl("").isValid());
     }
 
-    // A chat muted from a notification stays muted until Relay quits, so the
+    // A chat muted from a notification stays muted until Oriel quits, so the
     // state never leaks into a later session or a settings file.
     void mutedConversationsLastForTheSession() {
         QTemporaryDir dir;
@@ -366,7 +368,7 @@ private slots:
         QCOMPARE(reopened.zoom(), 1.5);
     }
 
-    // WhatsApp's title says whether this browser is linked, which is how Relay
+    // WhatsApp's title says whether this browser is linked, which is how Oriel
     // knows when to ask for the phone.
     void sessionTitlesAreRecognized() {
         QTemporaryDir dir;
@@ -384,11 +386,78 @@ private slots:
     // Setup adds its line only when no uncommented one exists, so running it
     // twice, or after a hand edit, changes nothing.
     void setupSeesAnExistingAutostart() {
-        QVERIFY(hasRelayAutostart("o.launch_on_start(\"relay --background\")\n"));
-        QVERIFY(hasRelayAutostart("  o.launch_on_start('relay')\n"));
-        QVERIFY(!hasRelayAutostart("-- o.launch_on_start(\"relay --background\")\n"));
-        QVERIFY(!hasRelayAutostart("o.launch_on_start(\"my-service\")\n"));
-        QVERIFY(!hasRelayAutostart(""));
+        QVERIFY(hasOrielAutostart("o.launch_on_start(\"oriel --background\")\n"));
+        QVERIFY(hasOrielAutostart("  o.launch_on_start('oriel')\n"));
+        QVERIFY(!hasOrielAutostart("-- o.launch_on_start(\"oriel --background\")\n"));
+        QVERIFY(!hasOrielAutostart("o.launch_on_start(\"my-service\")\n"));
+        QVERIFY(!hasOrielAutostart(""));
+    }
+
+    // An installation from before the rename is moved to Oriel's line instead
+    // of collecting a second autostart entry for a binary that is gone.
+    void setupReplacesTheOldName() {
+        QCOMPARE(mergeOrielAutostart("o.launch_on_start(\"relay --background\")\n"),
+                 QString("o.launch_on_start(\"oriel --background\")\n"));
+        QCOMPARE(mergeOrielAutostart("  o.launch_on_start('relay')\n"),
+                 QString("  o.launch_on_start(\"oriel --background\")\n"));
+
+        const QString commented = "-- o.launch_on_start(\"relay --background\")\n";
+        const QString mergedCommented = mergeOrielAutostart(commented);
+        QVERIFY(mergedCommented.startsWith(commented));
+        QVERIFY(mergedCommented.contains("oriel --background"));
+
+        const QString current = "o.launch_on_start(\"oriel --background\")\n";
+        QCOMPARE(mergeOrielAutostart(current), current);
+        QCOMPARE(mergeOrielAutostart(""),
+                 QString("o.launch_on_start(\"oriel --background\")\n"));
+    }
+
+    // The rename copies Relay's browser profile and settings while the new
+    // names are still empty, so a linked WhatsApp session survives.
+    void renameImportsTheLegacyProfile() {
+        QTemporaryDir dir;
+        const QString legacy = dir.path() + "/legacy";
+        const QString profile = dir.path() + "/oriel";
+        QVERIFY(QDir().mkpath(legacy + "/storage"));
+        QVERIFY(QDir().mkpath(legacy + "/cache"));
+        QVERIFY(write(legacy + "/storage/Cookies", "legacy cookies"));
+        QVERIFY(write(legacy + "/cache/data", "legacy cache"));
+        const QString legacySettings = dir.path() + "/legacy.conf";
+        QVERIFY(write(legacySettings, "[General]\nhintDismissed=true\n"));
+        const QString settings = dir.path() + "/oriel/oriel.conf";
+
+        importLegacyRelayData(legacy, profile, legacySettings, settings);
+
+        QFile cookies(profile + "/storage/Cookies");
+        QVERIFY(cookies.open(QIODevice::ReadOnly));
+        QCOMPARE(cookies.readAll(), QByteArray("legacy cookies"));
+        QVERIFY(QFileInfo::exists(profile + "/cache/data"));
+        QFile saved(settings);
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QCOMPARE(saved.readAll(), QByteArray("[General]\nhintDismissed=true\n"));
+    }
+
+    void renameKeepsALinkedProfile() {
+        QTemporaryDir dir;
+        const QString legacy = dir.path() + "/legacy";
+        const QString profile = dir.path() + "/oriel";
+        QVERIFY(QDir().mkpath(legacy + "/storage"));
+        QVERIFY(QDir().mkpath(profile + "/storage"));
+        QVERIFY(write(legacy + "/storage/Cookies", "old"));
+        QVERIFY(write(profile + "/storage/Cookies", "new"));
+        const QString legacySettings = dir.path() + "/legacy.conf";
+        const QString settings = dir.path() + "/oriel/oriel.conf";
+        QVERIFY(write(legacySettings, "old"));
+        QVERIFY(write(settings, "new"));
+
+        importLegacyRelayData(legacy, profile, legacySettings, settings);
+
+        QFile cookies(profile + "/storage/Cookies");
+        QVERIFY(cookies.open(QIODevice::ReadOnly));
+        QCOMPARE(cookies.readAll(), QByteArray("new"));
+        QFile saved(settings);
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QCOMPARE(saved.readAll(), QByteArray("new"));
     }
 
     void themeFallsBack() {
@@ -607,7 +676,7 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(window));
 
         // The app names itself before the page has a title of its own.
-        QCOMPARE(window->title(), QString("Relay"));
+        QCOMPARE(window->title(), QString("Oriel"));
 
         // A forwarded link has an entry point even while the page is off.
         QVERIFY(QMetaObject::invokeMethod(
@@ -650,5 +719,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(RelayTests)
-#include "relay_tests.moc"
+QTEST_MAIN(OrielTests)
+#include "oriel_tests.moc"
