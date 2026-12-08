@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.code_sharad.Oriel</id>
+  <name>Oriel</name>
+  <summary>WhatsApp Web in a native Omarchy window</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.code_sharad">
+    <name>code-sharad</name>
+  </developer>
+  <description>
+    <p>
+      Oriel is a small Qt Quick window around WhatsApp Web. It keeps its own
+      WhatsApp login, turns messages into desktop notifications, and follows the
+      desktop's theme and language.
+    </p>
+    <p>
+      Closing the window keeps Oriel running in the background, so messages and
+      notifications keep arriving. Use Ctrl+Q to quit.
+    </p>
+    <p>
+      Oriel is not made by, or affiliated with, WhatsApp or Meta.
+    </p>
+  </description>
+  <launchable type="desktop-id">oriel.desktop</launchable>
+  <icon type="stock">oriel</icon>
+  <url type="homepage">https://github.com/code-sharad/oriel</url>
+  <url type="bugtracker">https://github.com/code-sharad/oriel/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <image type="source" width="1180" height="780">https://raw.githubusercontent.com/code-sharad/oriel/main/docs/oriel.png</image>
+      <caption>Oriel showing the WhatsApp Web login screen</caption>
+    </screenshot>
+  </screenshots>
+  <categories>
+    <category>Network</category>
+    <category>InstantMessaging</category>
+  </categories>
+  <keywords>
+    <keyword>whatsapp</keyword>
+    <keyword>chat</keyword>
+    <keyword>messages</keyword>
+  </keywords>
+  <provides>
+    <binary>oriel</binary>
+  </provides>
+  <releases>
+    <release version="0.1.0" date="2026-12-08"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

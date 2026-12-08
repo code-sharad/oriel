@@ -14,6 +14,7 @@
 #include <QQuickWindow>
 #include <QStandardPaths>
 #include <QSystemTrayIcon>
+#include <QTextStream>
 #include <QTimer>
 #include <QUrl>
 
@@ -48,6 +49,25 @@ int main(int argc, char *argv[]) {
 
     QApplication app(argc, argv);
     app.setApplicationVersion("0.1.0");
+
+    if (app.arguments().contains(QStringLiteral("--version")) || app.arguments().contains(QStringLiteral("-v"))) {
+        QTextStream(stdout) << "Oriel " << app.applicationVersion() << '\n';
+        return 0;
+    }
+    if (app.arguments().contains(QStringLiteral("--help")) || app.arguments().contains(QStringLiteral("-h"))) {
+        QTextStream(stdout)
+            << "Oriel — WhatsApp Web in a native window.\n\n"
+               "Usage: oriel [option] [whatsapp-link]\n\n"
+               "  oriel                 open Oriel, or bring it forward\n"
+               "  oriel --background    load WhatsApp out of sight\n"
+               "  oriel --toggle        show Oriel, or hide it when it is in front\n"
+               "  oriel --hide          hide the window\n"
+               "  oriel --compose       show Oriel and focus the message box\n"
+               "  oriel --setup         register the whatsapp:// handler and autostart\n"
+               "  oriel --version       print the version\n"
+               "  oriel --help          print this help\n";
+        return 0;
+    }
 
     // Matches the window to oriel.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers

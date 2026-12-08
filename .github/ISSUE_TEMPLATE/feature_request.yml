@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest something Oriel should do.
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the situation, not only the feature.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Oriel to do?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+      description: Other apps, workarounds, or ways this could fit the existing app.
+  - type: markdown
+    attributes:
+      value: |
+        Oriel is a window around WhatsApp Web, not a new WhatsApp client. Features that need server-side support or a different web engine may not be possible.

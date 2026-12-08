@@ -1,5 +1,9 @@
 # Oriel
 
+[![Test](https://github.com/code-sharad/oriel/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/code-sharad/oriel/actions/workflows/test.yml)
+[![Release](https://img.shields.io/github/v/release/code-sharad/oriel)](https://github.com/code-sharad/oriel/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 ![Oriel showing the WhatsApp Web login screen](docs/oriel.png)
 
 WhatsApp Web in a native window on Omarchy. Oriel is a small Qt Quick window
@@ -81,28 +85,58 @@ message toasts, while downloads and the link/connection notices still arrive.
 
 ## Install
 
-Oriel is not packaged yet. Build it and install it for your user:
+### Arch Linux and Omarchy
+
+Oriel is an Arch package. The recipe is in [`packaging/arch`](packaging/arch).
+
+From the AUR, once `oriel` is published there:
+
+```sh
+yay -S oriel
+```
+
+Once the recipe is in [Omarchy's package
+repository](https://github.com/omacom/omarchy-pkgs), it installs like any other
+package:
+
+```sh
+sudo pacman -S oriel
+```
+
+Until either is available, install the same recipe from here:
+
+```sh
+git clone https://github.com/code-sharad/oriel.git
+cd oriel/packaging/arch
+makepkg -si
+```
+
+Every [GitHub Release](https://github.com/code-sharad/oriel/releases) also
+carries the x86_64 package and its checksum:
+
+```sh
+sudo pacman -U oriel-0.1.0-1-x86_64.pkg.tar.zst
+```
+
+Then finish the desktop integration once:
+
+```sh
+oriel --setup
+```
+
+Open Oriel and link WhatsApp from your phone.
+
+Closing the window leaves Oriel running in the background. Launching it again
+from the app launcher brings the same window back instantly; `Ctrl+Q` quits.
+
+### From source
 
 ```sh
 cmake -B build
 cmake --install build --prefix ~/.local
 ```
 
-It then appears in the app launcher as **Oriel**. Run the install again after
-a change to update the copy there.
-
-Finish the desktop integration once:
-
-```sh
-oriel --setup
-```
-
-That makes Oriel the `whatsapp://` handler and puts its background start in
-`~/.config/hypr/autostart.lua`. An old Relay line is replaced; otherwise a
-missing line is added.
-
-Closing the window leaves Oriel running in the background. Launching it again
-from the app launcher brings the same window back instantly; `Ctrl+Q` quits.
+Run the install again after a change to update the copy there.
 
 ## Upgrading from Relay
 
@@ -134,6 +168,14 @@ o.bind("SUPER + SHIFT + M", "Message in Oriel", "oriel --compose")
 `--toggle` gives Oriel the everyday scratchpad feel: one key shows it, the
 same key hides it, and the page stays loaded in between.
 
+Oriel loads WhatsApp out of sight and can show desktop notifications with its
+window closed. Open Oriel from the launcher to bring the loaded page forward.
+The Oriel icon stays in the system tray while its window is hidden. Use its
+menu to reopen Oriel or quit and stop receiving notifications.
+Keep WhatsApp linked and enable desktop notifications in WhatsApp Web's
+settings. If you open Oriel immediately after signing in, the initial sync may
+still be in progress.
+
 ## Hyprland
 
 Oriel can follow Omarchy's window opacity like the rest of the desktop. Add
@@ -149,13 +191,14 @@ It then goes opaque or glassy with **Appearance > Windows > Window Opacity**.
 ## Opening WhatsApp links from a browser
 
 A browser keeps `https://` links to itself, so a page's WhatsApp community or
-chat button opens a tab rather than Oriel. Oriel already owns
-`whatsapp://`; the small extension in
-`~/.local/share/oriel/browser-extension` turns those clicks into that scheme:
+chat button opens a tab rather than Oriel. Oriel already owns `whatsapp://`;
+the small extension installed with Oriel turns those clicks into that scheme.
+A system package puts it in `/usr/share/oriel/browser-extension`; a user
+install puts it in `~/.local/share/oriel/browser-extension`.
 
 1. Open `brave://extensions` (or `chrome://extensions`).
 2. Turn on **Developer mode**.
-3. Choose **Load unpacked** and select `~/.local/share/oriel/browser-extension`.
+3. Choose **Load unpacked** and select the extension path above.
 
 It rewrites only WhatsApp links (`chat.whatsapp.com`, `wa.me`,
 `api.whatsapp.com/send`, and `web.whatsapp.com/accept`) on a plain left
@@ -164,14 +207,6 @@ click; other links, and Ctrl-click or middle-click, are untouched. It needs
 
 If you control the page, link to `whatsapp://chat?code=<code>` directly and
 the extension is not needed.
-
-Oriel loads WhatsApp out of sight and can show desktop notifications with its
-window closed. Open Oriel from the launcher to bring the loaded page forward.
-The Oriel icon stays in the system tray while its window is hidden. Use its
-menu to reopen Oriel or quit and stop receiving notifications.
-Keep WhatsApp linked and enable desktop notifications in WhatsApp Web's
-settings. If you open Oriel immediately after signing in, the initial sync may
-still be in progress.
 
 ## Build and test
 
@@ -186,6 +221,9 @@ bin/test
 a moment, and runs the Qt tests. The tests themselves switch the web view off,
 so they need no network, no Chromium, and no display; the short smoke load is
 what catches a page component that no longer compiles.
+
+The Arch/AUR/Omarchy packaging lives in `packaging/`; `CONTRIBUTING.md` has
+the release flow.
 
 ## Where your data lives
 
@@ -209,3 +247,9 @@ Nothing is sent anywhere except to WhatsApp itself.
   start a share there; sharing from WhatsApp Web in a browser still works.
 - WhatsApp can change the web page at any time. When it does, Oriel may need an
   update.
+
+## Contributing
+
+Oriel is MIT-licensed and welcomes bug reports and pull requests. Read
+[CONTRIBUTING.md](CONTRIBUTING.md), report security issues through
+[SECURITY.md](SECURITY.md), and see [CHANGELOG.md](CHANGELOG.md) for releases.

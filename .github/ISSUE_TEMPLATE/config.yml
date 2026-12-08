@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and open-ended help
+    url: https://github.com/code-sharad/oriel/discussions
+    about: Ask here when it is not a confirmed bug or a concrete feature request.

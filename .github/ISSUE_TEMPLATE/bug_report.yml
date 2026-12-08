@@ -1,0 +1,77 @@
+name: Bug report
+description: Something in Oriel is broken or behaves unexpectedly.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please do not paste your WhatsApp session, QR code, or phone number.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you see, and what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Oriel
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Notifications
+        - Calls and video
+        - Screen sharing
+        - Links
+        - Tray and window
+        - Install and updates
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: session
+    attributes:
+      label: Session type
+      options:
+        - Wayland
+        - X11
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Oriel version
+      description: Output of `oriel --version`
+      placeholder: Oriel 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Omarchy/Arch version and Qt version, if known
+      placeholder: Omarchy 4.6, Qt 6.12.1
+  - type: checkboxes
+    id: setup
+    attributes:
+      label: Setup
+      options:
+        - label: I ran `oriel --setup`
+        - label: WhatsApp is linked
+        - label: Desktop notifications are enabled in WhatsApp Web's settings
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Run `QT_FORCE_STDERR_LOGGING=1 oriel` and paste anything relevant.
+      render: shell
