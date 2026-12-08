@@ -49,6 +49,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The build chowns the workspace to builder; let root's gh use it.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           gh release create "$GITHUB_REF_NAME" \
             --title "Oriel $GITHUB_REF_NAME" \
             --generate-notes \
