@@ -43,6 +43,8 @@ jobs:
           su builder -c 'cd packaging/arch && updpkgsums && makepkg --noconfirm --noprogressbar'
           su builder -c 'cd packaging/arch && makepkg --printsrcinfo > .SRCINFO'
           cd packaging/arch
+          # A leading dot makes GitHub rename the asset; upload a plain copy.
+          cp .SRCINFO SRCINFO
           sha256sum ./*.pkg.tar.zst > "oriel-${GITHUB_REF_NAME}.sha256"
 
       - name: Create the release
@@ -57,5 +59,5 @@ jobs:
             packaging/arch/*.pkg.tar.zst \
             packaging/arch/*.sha256 \
             packaging/arch/PKGBUILD \
-            packaging/arch/.SRCINFO \
+            packaging/arch/SRCINFO \
             packaging/arch/oriel.install
