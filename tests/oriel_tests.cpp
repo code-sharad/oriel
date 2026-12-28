@@ -1,21 +1,35 @@
 #include <QDBusConnection>
+#include <QDBusError>
+#include <QDBusMessage>
+#include <QDBusVirtualObject>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QRegularExpression>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QUrlQuery>
 #include <QtTest>
+
+#include <limits>
+#include <optional>
+
+#ifdef Q_OS_UNIX
+#include <unistd.h>
+#endif
 
 #include "backend.h"
 #include "migration.h"
@@ -49,6 +63,14 @@ QQuickItem *item(QQuickItem *from, const QString &name) {
     return nullptr;
 }
 
+bool itemHasText(QQuickItem *from, const QString &wanted) {
+    for (auto *child : from->childItems()) {
+        if (child->property("text").toString() == wanted || itemHasText(child, wanted))
+            return true;
+    }
+    return false;
+}
+
 // A hyprctl that answers with response.json beside it and counts its calls.
 QString fakeHyprctl(const QString &directory) {
     const QString command = directory + "/hyprctl";
@@ -79,7 +101,10 @@ QStringList placeholders(const QString &text) {
 // single quotes count. A text that isn't a literal can't be in a catalog.
 QMap<QString, bool> translatables(const QString &folder, QStringList *problems) {
     QMap<QString, bool> found;
-    for (const QFileInfo &info : QDir(folder).entryInfoList({"*.qml", "*.js", "*.cpp", "*.h"}, QDir::Files)) {
+    QDirIterator iterator(folder, {"*.qml", "*.js", "*.cpp", "*.h"}, QDir::Files,
+                          QDirIterator::Subdirectories);
+    while (iterator.hasNext()) {
+        const QFileInfo info(iterator.next());
         QFile file(info.filePath());
         if (!file.open(QIODevice::ReadOnly))
             continue;
@@ -129,6 +154,55 @@ QMap<QString, bool> translatables(const QString &folder, QStringList *problems) 
                     ++i;
                 const QString word = code.mid(start, i - start);
                 skipSpace();
+                if (word == "translate" && code.mid(start - 18, 18) == QLatin1String("QCoreApplication::")
+                    && i < code.size() && code[i] == '(') {
+                    ++i;
+                    skipSpace();
+                    if (i >= code.size() || (code[i] != '"' && code[i] != '\'')) {
+                        *problems << info.fileName() + ": not a literal: " + code.mid(start, 40);
+                        continue;
+                    }
+                    QString context;
+                    do {
+                        literal(&context);
+                        skipSpace();
+                    } while (i < code.size() && code[i] == '"');
+                    if (i >= code.size() || code[i] != ',') {
+                        *problems << info.fileName() + ": translate without a source: "
+                                         + code.mid(start, 40);
+                        continue;
+                    }
+                    ++i;
+                    skipSpace();
+                    if (i >= code.size() || (code[i] != '"' && code[i] != '\'')) {
+                        *problems << info.fileName() + ": not a literal: " + code.mid(start, 40);
+                        continue;
+                    }
+                    QString text;
+                    do {
+                        literal(&text);
+                        skipSpace();
+                    } while (i < code.size() && code[i] == '"');
+                    // The arguments after the text, to the call's closing parenthesis.
+                    int depth = 0, commas = 0;
+                    while (i < code.size()) {
+                        const QChar d = code[i];
+                        if (d == '"' || d == '\'') {
+                            QString skipped;
+                            literal(&skipped);
+                            continue;
+                        }
+                        if (d == '(' || d == '[' || d == '{')
+                            ++depth;
+                        else if ((d == ')' || d == ']' || d == '}') && depth-- == 0)
+                            break;
+                        else if (d == ',' && depth == 0)
+                            ++commas;
+                        ++i;
+                    }
+                    found[text] = found.value(text) || commas >= 2;
+                    continue;
+                }
                 if ((word != "qsTr" && word != "tr") || i >= code.size() || code[i] != '(')
                     continue;
                 ++i;
@@ -166,6 +240,190 @@ QMap<QString, bool> translatables(const QString &folder, QStringList *problems) 
         }
     }
     return found;
+}
+
+// A fake org.freedesktop.Notifications for the backend tests. It can hold
+// replies so tests can deliver them out of order or after a clear.
+class FakeNotifications : public QDBusVirtualObject {
+public:
+    struct Call {
+        uint replaces = 0;
+        QString summary;
+        QString body;
+        QStringList actions;
+        int timeout = 0;
+        QDBusMessage message;
+    };
+
+    QString introspect(const QString &) const override { return {}; }
+
+    bool handleMessage(const QDBusMessage &message, const QDBusConnection &connection) override {
+        if (message.interface() != QLatin1String("org.freedesktop.Notifications"))
+            return false;
+        if (message.member() == QLatin1String("Notify")) {
+            Call call;
+            const QList<QVariant> args = message.arguments();
+            if (args.size() >= 8) {
+                call.replaces = args.at(1).toUInt();
+                call.summary = args.at(3).toString();
+                call.body = args.at(4).toString();
+                call.actions = args.at(5).toStringList();
+                call.timeout = args.at(7).toInt();
+            }
+            call.message = message;
+            calls.append(call);
+            if (failNotify)
+                connection.send(message.createErrorReply(QDBusError::Failed, QStringLiteral("down")));
+            else if (autoReply)
+                reply(calls.size() - 1, nextId++);
+            return true;
+        }
+        if (message.member() == QLatin1String("CloseNotification")) {
+            closed.append(message.arguments().value(0).toUInt());
+            connection.send(message.createReply());
+            return true;
+        }
+        return false;
+    }
+
+    void reply(int index, uint id) {
+        if (!bus || index < 0 || index >= calls.size())
+            return;
+        bus->send(calls.at(index).message.createReply(QVariant::fromValue(id)));
+    }
+
+    void emitAction(uint id, const QString &action = QStringLiteral("default")) {
+        if (!bus)
+            return;
+        QDBusMessage signal = QDBusMessage::createSignal(
+            QStringLiteral("/org/freedesktop/Notifications"),
+            QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("ActionInvoked"));
+        signal << id << action;
+        bus->send(signal);
+    }
+
+    void emitClosed(uint id, uint reason = 1) {
+        if (!bus)
+            return;
+        QDBusMessage signal = QDBusMessage::createSignal(
+            QStringLiteral("/org/freedesktop/Notifications"),
+            QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("NotificationClosed"));
+        signal << id << reason;
+        bus->send(signal);
+    }
+
+    QDBusConnection *bus = nullptr;
+    QList<Call> calls;
+    QList<uint> closed;
+    bool autoReply = true;
+    bool failNotify = false;
+    uint nextId = 1;
+};
+
+struct NotificationService {
+    static constexpr const char *kConnectionName = "oriel-test-notifications";
+    FakeNotifications fake;
+    std::optional<QDBusConnection> bus;
+    bool active = false;
+
+    NotificationService() {
+        if (!QDBusConnection::sessionBus().isConnected())
+            return;
+        // A second connection keeps Qt from short-circuiting calls between
+        // the test and the fake daemon as a local, blocking method call.
+        QDBusConnection connection =
+            QDBusConnection::connectToBus(QDBusConnection::SessionBus, QString::fromLatin1(kConnectionName));
+        if (!connection.isConnected())
+            return;
+        bus.emplace(std::move(connection));
+        fake.bus = &*bus;
+        if (!bus->registerService(QStringLiteral("org.freedesktop.Notifications")))
+            return;
+        if (!bus->registerVirtualObject(QStringLiteral("/org/freedesktop/Notifications"), &fake,
+                                        QDBusConnection::SingleNode)) {
+            bus->unregisterService(QStringLiteral("org.freedesktop.Notifications"));
+            return;
+        }
+        active = true;
+    }
+
+    ~NotificationService() {
+        if (!bus)
+            return;
+        if (active) {
+            bus->unregisterObject(QStringLiteral("/org/freedesktop/Notifications"));
+            bus->unregisterService(QStringLiteral("org.freedesktop.Notifications"));
+        }
+        QDBusConnection::disconnectFromBus(QString::fromLatin1(kConnectionName));
+    }
+};
+
+// A dismiss command that records the summaries it is given, so tests never
+// invoke Omarchy's own notifier.
+QString fakeDismiss(const QString &directory, QString *logPath) {
+    const QString command = directory + "/dismiss";
+    *logPath = directory + "/dismissals";
+    const QByteArray script = QByteArray("#!/bin/sh\nprintf '%s\\n' \"$1\" >> '")
+        + directory.toUtf8() + "/dismissals'\n";
+    write(command, script);
+    QFile::setPermissions(command, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    return command;
+}
+
+QStringList linesOf(const QString &path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    return QString::fromUtf8(file.readAll()).split('\n', Qt::SkipEmptyParts);
+}
+
+// A PATH with the setup helpers, so `oriel --setup` can run against a temp home.
+QString fakeSetupBin(const QString &directory) {
+    QDir().mkpath(directory);
+    for (const QString &name : {QStringLiteral("xdg-mime"), QStringLiteral("update-desktop-database")}) {
+        const QString path = directory + "/" + name;
+        write(path, "#!/bin/sh\nexit 0\n");
+        QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    }
+    return directory;
+}
+
+QProcessEnvironment cleanDisplayEnv(const QString &home, const QString &config, const QString &data,
+                                    const QString &path) {
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.remove(QStringLiteral("DISPLAY"));
+    env.remove(QStringLiteral("WAYLAND_DISPLAY"));
+    env.remove(QStringLiteral("QT_QPA_PLATFORM"));
+    env.insert(QStringLiteral("HOME"), home);
+    env.insert(QStringLiteral("XDG_CONFIG_HOME"), config);
+    env.insert(QStringLiteral("XDG_DATA_HOME"), data);
+    if (!path.isEmpty())
+        env.insert(QStringLiteral("PATH"), path);
+    return env;
+}
+
+struct ProcessResult {
+    bool finished = false;
+    int exitCode = -1;
+    QProcess::ExitStatus exitStatus = QProcess::CrashExit;
+    QString out;
+    QString err;
+};
+
+ProcessResult runProcess(const QString &program, const QStringList &arguments,
+                         const QProcessEnvironment &env, int timeout = 10000) {
+    QProcess process;
+    process.setProcessEnvironment(env);
+    process.start(program, arguments);
+    ProcessResult result;
+    result.finished = process.waitForFinished(timeout);
+    if (result.finished) {
+        result.exitCode = process.exitCode();
+        result.exitStatus = process.exitStatus();
+    }
+    result.out = QString::fromUtf8(process.readAllStandardOutput());
+    result.err = QString::fromUtf8(process.readAllStandardError());
+    return result;
 }
 
 } // namespace
@@ -311,6 +569,40 @@ private slots:
         QVERIFY(!Backend::webWhatsAppUrl("").isValid());
     }
 
+    // Extra path segments are not part of the number or invite code, and a
+    // short link whose first segment is not a phone number or code is not a
+    // link Oriel should guess at.
+    void whatsAppLinksUseOnlyTheirFirstPathSegment() {
+        QCOMPARE(Backend::webWhatsAppUrl("https://wa.me/1234/extra").toString(),
+                 QString("https://web.whatsapp.com/send?phone=1234"));
+        QCOMPARE(Backend::webWhatsAppUrl("https://chat.whatsapp.com/ABC123/extra").toString(),
+                 QString("https://web.whatsapp.com/accept?code=ABC123"));
+        QCOMPARE(Backend::webWhatsAppUrl("https://api.whatsapp.com/send/?phone=9").toString(),
+                 QString("https://web.whatsapp.com/send?phone=9"));
+        QVERIFY(!Backend::webWhatsAppUrl("https://wa.me/message/ABC123").isValid());
+        QVERIFY(!Backend::webWhatsAppUrl("https://wa.me/").isValid());
+        QVERIFY(!Backend::webWhatsAppUrl("https://chat.whatsapp.com/ABC%2F123").isValid());
+        QVERIFY(!Backend::webWhatsAppUrl("https://chat.whatsapp.com/").isValid());
+
+        QTemporaryDir dir;
+        Backend backend(dir.filePath("settings.ini"));
+        QVERIFY(backend.isWhatsAppUrl(QUrl("https://web.whatsapp.com./")));
+    }
+
+    void whatsAppLinksDoNotLetQueryParametersSmuggle() {
+        const QUrl wa = Backend::webWhatsAppUrl("https://wa.me/1234?phone=999&text=hi%20there");
+        QCOMPARE(QUrlQuery(wa).queryItemValue("phone"), QString("1234"));
+        QCOMPARE(QUrlQuery(wa).queryItemValue("text"), QString("hi there"));
+
+        const QUrl invite = Backend::webWhatsAppUrl("https://chat.whatsapp.com/ABC123?code=EVIL");
+        QCOMPARE(invite.toString(), QString("https://web.whatsapp.com/accept?code=ABC123"));
+
+        const QUrl oddCode = Backend::webWhatsAppUrl("https://chat.whatsapp.com/%3Cscript%3E");
+        QVERIFY(!oddCode.isValid());
+        const QUrl oddPhone = Backend::webWhatsAppUrl("https://wa.me/message/ABC123");
+        QVERIFY(!oddPhone.isValid());
+    }
+
     // A chat muted from a notification stays muted until Oriel quits, so the
     // state never leaks into a later session or a settings file.
     void mutedConversationsLastForTheSession() {
@@ -368,6 +660,27 @@ private slots:
         QCOMPARE(reopened.zoom(), 1.5);
     }
 
+    void zoomRejectsNonFiniteValues() {
+        QTemporaryDir dir;
+        Backend backend(dir.filePath("settings.ini"));
+        backend.setZoom(1.5);
+        backend.setZoom(qQNaN());
+        QCOMPARE(backend.zoom(), 1.5);
+        backend.setZoom(std::numeric_limits<qreal>::infinity());
+        QCOMPARE(backend.zoom(), 1.5);
+        backend.setZoom(-std::numeric_limits<qreal>::infinity());
+        QCOMPARE(backend.zoom(), 1.5);
+
+        // A corrupt saved value falls back to 100%, not to the smallest zoom.
+        const QString settings = dir.filePath("corrupt.ini");
+        QVERIFY(write(settings, "zoom=not-a-number\n"));
+        Backend corrupt(settings);
+        QCOMPARE(corrupt.zoom(), 1.0);
+        QVERIFY(write(settings, "zoom=99\n"));
+        Backend huge(settings);
+        QCOMPARE(huge.zoom(), 3.0);
+    }
+
     // WhatsApp's title says whether this browser is linked, which is how Oriel
     // knows when to ask for the phone.
     void sessionTitlesAreRecognized() {
@@ -412,6 +725,43 @@ private slots:
                  QString("o.launch_on_start(\"oriel --background\")\n"));
     }
 
+    void setupMergeHandlesCommentsAndMultipleLegacyLines() {
+        // A command that merely starts with the same letters is not Oriel.
+        QVERIFY(!hasOrielAutostart("o.launch_on_start(\"oriel-other\")\n"));
+        QVERIFY(!hasOrielAutostart("o.launch_on_start(\"oriel_helper\")\n"));
+        QVERIFY(hasOrielAutostart("o.launch_on_start(\"oriel --background\")\n"));
+        QVERIFY(hasOrielAutostart("  o.launch_on_start('oriel')\n"));
+
+        // Lines inside a Lua block comment ask for nothing.
+        QVERIFY(!hasOrielAutostart("--[[\no.launch_on_start(\"oriel --background\")\n]]\n"));
+        QVERIFY(!hasOrielAutostart("--[=[\no.launch_on_start(\"oriel --background\")\n]=]\n"));
+        QVERIFY(hasOrielAutostart("--[[ one line ]]\no.launch_on_start(\"oriel --background\")\n"));
+
+        const QString other = "o.launch_on_start(\"oriel-other\")\n";
+        const QString mergedOther = mergeOrielAutostart(other);
+        QVERIFY(mergedOther.startsWith(other));
+        QVERIFY(mergedOther.contains("o.launch_on_start(\"oriel --background\")"));
+
+        const QString twoLegacy = "o.launch_on_start(\"relay --background\")\n"
+                                  "  o.launch_on_start('relay')\n";
+        QCOMPARE(mergeOrielAutostart(twoLegacy), QString("o.launch_on_start(\"oriel --background\")\n"));
+        const QString crlfLegacy = "o.launch_on_start(\"relay --background\")\r\n";
+        QCOMPARE(mergeOrielAutostart(crlfLegacy), QString("o.launch_on_start(\"oriel --background\")\r\n"));
+        QVERIFY(hasOrielAutostart("o.launch_on_start(\"oriel --background\")\r\n"));
+
+        const QString blockedLegacy = "--[[\no.launch_on_start(\"relay --background\")\n]]\n";
+        const QString mergedBlocked = mergeOrielAutostart(blockedLegacy);
+        QVERIFY(mergedBlocked.startsWith(blockedLegacy));
+        QVERIFY(mergedBlocked.contains("o.launch_on_start(\"oriel --background\")"));
+
+        const QString inlineBlocked = "local x = 1 --[[\no.launch_on_start(\"oriel --background\")\n]]\n";
+        QVERIFY(!hasOrielAutostart(inlineBlocked));
+        const QString inlineLegacy = "local x = 1 --[[\no.launch_on_start(\"relay --background\")\n]]\n";
+        const QString mergedInlineLegacy = mergeOrielAutostart(inlineLegacy);
+        QVERIFY(mergedInlineLegacy.startsWith(inlineLegacy));
+        QVERIFY(mergedInlineLegacy.contains("o.launch_on_start(\"oriel --background\")"));
+    }
+
     // The rename copies Relay's browser profile and settings while the new
     // names are still empty, so a linked WhatsApp session survives.
     void renameImportsTheLegacyProfile() {
@@ -422,6 +772,11 @@ private slots:
         QVERIFY(QDir().mkpath(legacy + "/cache"));
         QVERIFY(write(legacy + "/storage/Cookies", "legacy cookies"));
         QVERIFY(write(legacy + "/cache/data", "legacy cache"));
+        QVERIFY(QFile::setPermissions(legacy + "/storage", QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QVERIFY(QFile::setPermissions(legacy + "/cache", QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QVERIFY(QFile::setPermissions(legacy + "/storage/Cookies",
+                                      QFile::ReadOwner | QFile::WriteOwner));
+        const QFile::Permissions preserved = QFileInfo(legacy + "/storage/Cookies").permissions();
         const QString legacySettings = dir.path() + "/legacy.conf";
         QVERIFY(write(legacySettings, "[General]\nhintDismissed=true\n"));
         const QString settings = dir.path() + "/oriel/oriel.conf";
@@ -432,6 +787,15 @@ private slots:
         QVERIFY(cookies.open(QIODevice::ReadOnly));
         QCOMPARE(cookies.readAll(), QByteArray("legacy cookies"));
         QVERIFY(QFileInfo::exists(profile + "/cache/data"));
+        for (const QString &folder : {profile + "/storage", profile + "/cache"}) {
+            const QFile::Permissions mode = QFileInfo(folder).permissions();
+            QVERIFY(mode & QFile::ReadOwner);
+            QVERIFY(mode & QFile::ExeOwner);
+            QCOMPARE(mode & (QFile::ReadGroup | QFile::WriteGroup | QFile::ExeGroup
+                             | QFile::ReadOther | QFile::WriteOther | QFile::ExeOther),
+                     QFile::Permissions());
+        }
+        QCOMPARE(QFileInfo(profile + "/storage/Cookies").permissions() & preserved, preserved);
         QFile saved(settings);
         QVERIFY(saved.open(QIODevice::ReadOnly));
         QCOMPARE(saved.readAll(), QByteArray("[General]\nhintDismissed=true\n"));
@@ -460,6 +824,21 @@ private slots:
         QCOMPARE(saved.readAll(), QByteArray("new"));
     }
 
+    void renameSkipsSymlinks() {
+        QTemporaryDir dir;
+        const QString legacy = dir.path() + "/legacy";
+        const QString profile = dir.path() + "/oriel";
+        QVERIFY(QDir().mkpath(legacy + "/storage"));
+        QVERIFY(write(legacy + "/storage/Cookies", "legacy cookies"));
+        const bool linked = QFile::link(legacy, legacy + "/storage/loop");
+        importLegacyRelayData(legacy, profile, {}, {});
+        QFile cookies(profile + "/storage/Cookies");
+        QVERIFY(cookies.open(QIODevice::ReadOnly));
+        QCOMPARE(cookies.readAll(), QByteArray("legacy cookies"));
+        if (linked)
+            QVERIFY(!QFileInfo::exists(profile + "/storage/loop"));
+    }
+
     void themeFallsBack() {
         QTemporaryDir dir;
         Theme theme(dir.path());
@@ -486,6 +865,59 @@ private slots:
         QCOMPARE(theme.foreground(), QColor("#202020"));
         QCOMPARE(theme.colors().value("red").value<QColor>(), QColor("#aa0000"));
         QVERIFY(theme.light());
+    }
+
+    void themeResolvesOlderColorNames() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("theme"));
+        QVERIFY(write(dir.path() + "/theme/colors.toml", "bg = \"#fafafa\"\n"
+                                                         "fg = \"#202020\"\n"
+                                                         "color1 = \"#aa0000\"\n"
+                                                         "color4 = \"#112233\"\n"
+                                                         "color8 = \"#667788\"\n"));
+
+        Theme theme(dir.path());
+        QCOMPARE(theme.background(), QColor("#fafafa"));
+        QCOMPARE(theme.foreground(), QColor("#202020"));
+        QCOMPARE(theme.accent(), QColor("#112233"));
+        QCOMPARE(theme.colors().value("red").value<QColor>(), QColor("#aa0000"));
+        QCOMPARE(theme.colors().value("dark_foreground").value<QColor>(), QColor("#667788"));
+        QCOMPARE(theme.colors().value("muted").value<QColor>(), QColor("#667788"));
+        QCOMPARE(theme.colors().value("selection").value<QColor>(), QColor("#667788"));
+        QVERIFY(theme.light());
+    }
+
+    void themeFollowsPaletteReplacement() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("theme"));
+        const QString path = dir.path() + "/theme/colors.toml";
+        QVERIFY(write(path, "mode = \"dark\"\naccent = \"#112233\"\n"));
+        Theme theme(dir.path());
+        QCOMPARE(theme.accent(), QColor("#112233"));
+        QVERIFY(!theme.light());
+
+        // A theme switch writes a replacement file; the watcher re-arms.
+        QVERIFY(write(path, "mode = \"light\"\naccent = \"#445566\"\nbackground = \"#fafafa\"\n"));
+        QTRY_COMPARE(theme.accent(), QColor("#445566"));
+        QVERIFY(theme.light());
+        QCOMPARE(theme.background(), QColor("#fafafa"));
+    }
+
+    void themeUnreadableFileFallsBack() {
+#ifdef Q_OS_UNIX
+        if (::geteuid() == 0)
+            QSKIP("root can read a mode 000 file");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("theme"));
+        const QString path = dir.path() + "/theme/colors.toml";
+        QVERIFY(write(path, "accent = \"#112233\"\nbackground = \"#fafafa\"\n"));
+        QVERIFY(QFile::setPermissions(path, QFile::Permissions()));
+        Theme theme(dir.path());
+        QCOMPARE(theme.accent(), QColor("#FFD60A"));
+        QCOMPARE(theme.background(), QColor("#0e0e10"));
+        QVERIFY(!theme.light());
+        QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
     }
 
     void themeAsksHyprlandAgainOnlyWhenItReloads() {
@@ -576,6 +1008,67 @@ private slots:
         QCOMPARE(translator.translate("Main", "%n files", nullptr, 21), QString("%n files"));
     }
 
+    void translatorCoversPluralEdgesAndRegistry() {
+        QTemporaryDir languageDir;
+        const QString languageFile = languageDir.filePath("language");
+        QVERIFY(write(languageFile, "\xEF\xBB\xBFpt-br\nignored\n"));
+        QCOMPARE(Translator::readLanguage(languageFile), QString("pt-BR"));
+        QVERIFY(write(languageFile, "not-a-language\n"));
+        QCOMPARE(Translator::readLanguage(languageFile), QString("en"));
+        QVERIFY(write(languageFile, "da\n"));
+        QCOMPARE(Translator::readLanguage(languageFile), QString("da"));
+
+        QCOMPARE(Translator::pluralCategory("ar", 0), QString("zero"));
+        QCOMPARE(Translator::pluralCategory("ar", 1), QString("one"));
+        QCOMPARE(Translator::pluralCategory("ar", 2), QString("two"));
+        QCOMPARE(Translator::pluralCategory("ar", 3), QString("few"));
+        QCOMPARE(Translator::pluralCategory("ar", 11), QString("many"));
+        QCOMPARE(Translator::pluralCategory("ar", 100), QString("other"));
+        QCOMPARE(Translator::pluralCategory("fil", 14), QString("other"));
+        QCOMPARE(Translator::pluralCategory("fil", 15), QString("one"));
+        QCOMPARE(Translator::pluralCategory("lv", 10), QString("zero"));
+        QCOMPARE(Translator::pluralCategory("lv", 11), QString("zero"));
+        QCOMPARE(Translator::pluralCategory("lv", 21), QString("one"));
+        QCOMPARE(Translator::pluralCategory("lv", 22), QString("other"));
+        QCOMPARE(Translator::pluralCategory("ga", 0), QString("other"));
+        QCOMPARE(Translator::pluralCategory("ga", 3), QString("few"));
+        QCOMPARE(Translator::pluralCategory("ga", 7), QString("many"));
+        QCOMPARE(Translator::pluralCategory("ga", 11), QString("other"));
+        QCOMPARE(Translator::pluralCategory("ru", -21), QString("one"));
+        QCOMPARE(Translator::pluralCategory("ru", std::numeric_limits<long long>::min()), QString("many"));
+
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("default/i18n"));
+        const bool wrote = write(dir.path() + "/default/i18n/locales.json",
+                                 R"({"xx": {"formatLocale": "ar-AE"}})");
+        const bool hadOld = qEnvironmentVariableIsSet("OMARCHY_PATH");
+        const QByteArray old = qgetenv("OMARCHY_PATH");
+        qputenv("OMARCHY_PATH", dir.path().toUtf8());
+        const QLocale locale = Translator::formatLocale("xx");
+        if (hadOld)
+            qputenv("OMARCHY_PATH", old);
+        else
+            qunsetenv("OMARCHY_PATH");
+        QVERIFY(wrote);
+        QCOMPARE(locale.name(), QString("ar_AE"));
+        QCOMPARE(locale.textDirection(), Qt::RightToLeft);
+
+        // The default language path follows XDG_CONFIG_HOME like Omarchy does.
+        const QByteArray oldConfig = qgetenv("XDG_CONFIG_HOME");
+        const bool hadConfig = qEnvironmentVariableIsSet("XDG_CONFIG_HOME");
+        qputenv("XDG_CONFIG_HOME", dir.path().toUtf8());
+        const bool languageWrote = QDir().mkpath(dir.path() + "/omarchy")
+            && write(dir.path() + "/omarchy/language", "da\n");
+        const Translator xdgTranslator(QString(), dir.path());
+        const QString xdgLanguage = xdgTranslator.language();
+        if (hadConfig)
+            qputenv("XDG_CONFIG_HOME", oldConfig);
+        else
+            qunsetenv("XDG_CONFIG_HOME");
+        QVERIFY(languageWrote);
+        QCOMPARE(xdgLanguage, QString("da"));
+    }
+
     void englishCatalogListsEveryString() {
         // en.json is what translators work from: every text the sources
         // translate is in it, as itself or, when counted, as its English
@@ -647,6 +1140,421 @@ private slots:
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 
+    void fragmentedSingleInstanceRequestIsNotLost() {
+        const QString name = "oriel-fragmented-tests-" + QString::number(QCoreApplication::applicationPid());
+        SingleInstance owner(name);
+        QVERIFY(owner.acquire());
+        QSignalSpy toggled(&owner, &SingleInstance::toggleRequested);
+        QLocalSocket client;
+        client.connectToServer(name);
+        QVERIFY(client.waitForConnected(1000));
+        client.write("tog");
+        client.flush();
+        QTest::qWait(150);
+        client.write("gle\n");
+        client.flush();
+        QTRY_COMPARE(toggled.count(), 1);
+    }
+
+    void singleInstanceRejectsForeignLinksAndHugeRequests() {
+        const QString name = "oriel-security-tests-" + QString::number(QCoreApplication::applicationPid());
+        SingleInstance owner(name);
+        QVERIFY(owner.acquire());
+        QSignalSpy opened(&owner, &SingleInstance::openRequested);
+        QSignalSpy toggled(&owner, &SingleInstance::toggleRequested);
+        const auto sendRaw = [&name](const QByteArray &payload) {
+            QLocalSocket client;
+            client.connectToServer(name);
+            if (!client.waitForConnected(1000))
+                return false;
+            client.write(payload);
+            client.flush();
+            client.waitForBytesWritten(500);
+            QTest::qWait(30);
+            return true;
+        };
+        QVERIFY(sendRaw("open file:///etc/passwd\n"));
+        QVERIFY(sendRaw("open javascript:alert(1)\n"));
+        QVERIFY(sendRaw("open https://example.com/\n"));
+        QTest::qWait(150);
+        QCOMPARE(opened.count(), 0);
+
+        QVERIFY(sendRaw("open https://wa.me/1234\n"));
+        QTRY_COMPARE(opened.count(), 1);
+        QCOMPARE(opened.first().first().toUrl(), QUrl("https://web.whatsapp.com/send?phone=1234"));
+
+        QVERIFY(sendRaw(QByteArray(20000, 'a')));
+        QVERIFY(sendRaw("toggle\n"));
+        QTRY_COMPARE(toggled.count(), 1);
+        QCOMPARE(opened.count(), 1);
+    }
+
+    void singleInstanceSocketIsPrivateToTheUser() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("oriel.sock");
+        SingleInstance owner(path);
+        QVERIFY(owner.acquire());
+        const QFileInfo socket(path);
+        QVERIFY(socket.exists());
+        const QFile::Permissions shared = QFile::ReadGroup | QFile::WriteGroup | QFile::ExeGroup
+                                          | QFile::ReadOther | QFile::WriteOther | QFile::ExeOther;
+        QCOMPARE(socket.permissions() & shared, QFile::Permissions());
+    }
+
+    void notificationRepliesOutOfOrderKeepTheNewestToast() {
+        NotificationService service;
+        if (!service.active)
+            QSKIP("no private session bus for the fake notification daemon");
+        service.fake.autoReply = false;
+        QTemporaryDir dir;
+        QString dismissLog;
+        const QString dismiss = fakeDismiss(dir.path(), &dismissLog);
+        Backend backend(dir.filePath("settings.ini"), nullptr, dismiss);
+        QSignalSpy clicked(&backend, &Backend::notificationClicked);
+
+        QVERIFY(backend.notifyMessage("Alice", "one", "chat-1", ""));
+        QTRY_COMPARE(service.fake.calls.size(), 1);
+        QVERIFY(backend.notifyMessage("Alice", "two", "chat-1", ""));
+        QTRY_COMPARE(service.fake.calls.size(), 2);
+
+        // The newer send's reply arrives first, then the older one.
+        service.fake.reply(1, 202);
+        QTest::qWait(80);
+        service.fake.reply(0, 101);
+        QTRY_VERIFY(service.fake.closed.contains(101));
+        QVERIFY(!service.fake.closed.contains(202));
+
+        service.fake.emitAction(202, "default");
+        QTRY_COMPARE(clicked.count(), 1);
+        QCOMPARE(clicked.first().first().toString(), QString("chat-1"));
+        service.fake.emitAction(101, "default");
+        QTest::qWait(100);
+        QCOMPARE(clicked.count(), 1);
+    }
+
+    void clearingNotificationsDropsInFlightReplies() {
+        NotificationService service;
+        if (!service.active)
+            QSKIP("no private session bus for the fake notification daemon");
+        service.fake.autoReply = false;
+        QTemporaryDir dir;
+        QString dismissLog;
+        const QString dismiss = fakeDismiss(dir.path(), &dismissLog);
+        Backend backend(dir.filePath("settings.ini"), nullptr, dismiss);
+        QSignalSpy clicked(&backend, &Backend::notificationClicked);
+        QSignalSpy closed(&backend, &Backend::notificationClosed);
+
+        QVERIFY(backend.notifyMessage("Alice", "hidden", "chat-1", ""));
+        QTRY_COMPARE(service.fake.calls.size(), 1);
+        backend.clearNotifications();
+        service.fake.reply(0, 301);
+        QTRY_VERIFY(service.fake.closed.contains(301));
+        QTRY_COMPARE(closed.count(), 1);
+        QCOMPARE(closed.first().first().toString(), QString("chat-1"));
+
+        service.fake.emitAction(301, "default");
+        QTest::qWait(100);
+        QCOMPARE(clicked.count(), 0);
+        QVERIFY(linesOf(dismissLog).isEmpty());
+    }
+
+    void replacingAConversationForgetsTheOldSummary() {
+        NotificationService service;
+        if (!service.active)
+            QSKIP("no private session bus for the fake notification daemon");
+        service.fake.autoReply = false;
+        QTemporaryDir dir;
+        QString dismissLog;
+        const QString dismiss = fakeDismiss(dir.path(), &dismissLog);
+        Backend backend(dir.filePath("settings.ini"), nullptr, dismiss);
+
+        QVERIFY(backend.notifyMessage("First", "one", "chat-1", ""));
+        QTRY_COMPARE(service.fake.calls.size(), 1);
+        service.fake.reply(0, 401);
+        QTest::qWait(150);
+
+        QVERIFY(backend.notifyMessage("Second", "two", "chat-1", ""));
+        QTRY_COMPARE(service.fake.calls.size(), 2);
+        QCOMPARE(service.fake.calls.at(1).replaces, 401u);
+        service.fake.reply(1, 402);
+        QTest::qWait(100);
+
+        backend.clearNotifications();
+        QTRY_VERIFY(!linesOf(dismissLog).isEmpty());
+        QCOMPARE(linesOf(dismissLog), QStringList{"Second"});
+        QTRY_VERIFY(service.fake.closed.contains(402));
+        QVERIFY(!service.fake.closed.contains(401));
+    }
+
+    void closingOrActingOnStatusToastClearsIt() {
+        NotificationService service;
+        if (!service.active)
+            QSKIP("no private session bus for the fake notification daemon");
+        service.fake.autoReply = false;
+        QTemporaryDir dir;
+        QString dismissLog;
+        const QString dismiss = fakeDismiss(dir.path(), &dismissLog);
+        Backend backend(dir.filePath("settings.ini"), nullptr, dismiss);
+
+        backend.notifyLinkNeeded();
+        QTRY_COMPARE(service.fake.calls.size(), 1);
+        service.fake.reply(0, 501);
+        QTest::qWait(100);
+        service.fake.emitClosed(501, 1);
+        QTest::qWait(100);
+        backend.clearNotifications();
+        QTest::qWait(100);
+        QVERIFY(service.fake.closed.isEmpty());
+        QVERIFY(linesOf(dismissLog).isEmpty());
+
+        QSignalSpy shown(&backend, &Backend::showRequested);
+        backend.notifyOffline();
+        QTRY_COMPARE(service.fake.calls.size(), 2);
+        service.fake.reply(1, 502);
+        QTest::qWait(100);
+        service.fake.emitAction(502, "default");
+        QTRY_COMPARE(shown.count(), 1);
+        QTRY_VERIFY(service.fake.closed.contains(502));
+        const qsizetype closedBeforeClear = service.fake.closed.size();
+        backend.clearNotifications();
+        QTest::qWait(100);
+        QVERIFY(linesOf(dismissLog).isEmpty());
+        QCOMPARE(service.fake.closed.size(), closedBeforeClear);
+    }
+
+    void mutedNotificationsAreSkippedAndReported() {
+        NotificationService service;
+        if (!service.active)
+            QSKIP("no private session bus for the fake notification daemon");
+        QTemporaryDir dir;
+        QString dismissLog;
+        const QString dismiss = fakeDismiss(dir.path(), &dismissLog);
+        Backend backend(dir.filePath("settings.ini"), nullptr, dismiss);
+
+        backend.toggleMute();
+        QVERIFY(!backend.notifyMessage("Alice", "quiet", "chat-1", ""));
+        QTest::qWait(30);
+        QCOMPARE(service.fake.calls.size(), 0);
+        backend.toggleMute();
+
+        QVERIFY(backend.notifyMessage("Alice", "loud", "chat-1", ""));
+        QTRY_COMPARE(service.fake.calls.size(), 1);
+        backend.muteConversation("chat-1");
+        QVERIFY(!backend.notifyMessage("Alice", "quiet again", "chat-1", ""));
+        QTest::qWait(30);
+        QCOMPARE(service.fake.calls.size(), 1);
+
+        // An untagged notification is muted by its conversation title.
+        backend.muteConversation("title:Bob");
+        QVERIFY(!backend.notifyMessage("Bob", "quiet", "oriel-1", ""));
+        QVERIFY(backend.notifyMessage("Carol", "loud", "oriel-2", ""));
+        QTRY_COMPARE(service.fake.calls.size(), 2);
+    }
+
+    void mutingClosesAnInFlightNotification() {
+        NotificationService service;
+        if (!service.active)
+            QSKIP("no private session bus for the fake notification daemon");
+        service.fake.autoReply = false;
+        QTemporaryDir dir;
+        Backend backend(dir.filePath("settings.ini"), nullptr, QStringLiteral("/bin/true"));
+        QVERIFY(backend.notifyMessage("Alice", "before mute", "chat-1", ""));
+        QTRY_COMPARE(service.fake.calls.size(), 1);
+        backend.toggleMute();
+        QVERIFY(!backend.notifyMessage("Alice", "while muted", "chat-1", ""));
+        QTRY_COMPARE(service.fake.calls.size(), 1);
+        service.fake.reply(0, 801);
+        QTRY_VERIFY(service.fake.closed.contains(801));
+    }
+
+    void failedNotificationSendClosesThePageNotification() {
+        NotificationService service;
+        if (!service.active)
+            QSKIP("no private session bus for the fake notification daemon");
+        service.fake.failNotify = true;
+        QTemporaryDir dir;
+        Backend backend(dir.filePath("settings.ini"), nullptr, QStringLiteral("/bin/true"));
+        QSignalSpy closed(&backend, &Backend::notificationClosed);
+        QVERIFY(backend.notifyMessage("Alice", "hi", "chat-1", ""));
+        QTRY_COMPARE(closed.count(), 1);
+        QCOMPARE(closed.first().first().toString(), QString("chat-1"));
+    }
+
+    void failedReplacementClosesTheOldToast() {
+        NotificationService service;
+        if (!service.active)
+            QSKIP("no private session bus for the fake notification daemon");
+        service.fake.autoReply = false;
+        QTemporaryDir dir;
+        Backend backend(dir.filePath("settings.ini"), nullptr, QStringLiteral("/bin/true"));
+        QSignalSpy clicked(&backend, &Backend::notificationClicked);
+        QSignalSpy closed(&backend, &Backend::notificationClosed);
+
+        QVERIFY(backend.notifyMessage("Alice", "one", "chat-1", ""));
+        QTRY_COMPARE(service.fake.calls.size(), 1);
+        service.fake.reply(0, 701);
+        QTest::qWait(150);
+        service.fake.failNotify = true;
+        QVERIFY(backend.notifyMessage("Alice", "two", "chat-1", ""));
+        QTRY_COMPARE(service.fake.calls.size(), 2);
+        QCOMPARE(service.fake.calls.at(1).replaces, 701u);
+        QTRY_COMPARE(closed.count(), 1);
+        QTRY_VERIFY(service.fake.closed.contains(701));
+
+        service.fake.emitAction(701, "default");
+        QTest::qWait(100);
+        QCOMPARE(clicked.count(), 0);
+    }
+
+    void headlessCommandsAndSetupWorkWithoutADisplay() {
+        const QString binary = QCoreApplication::applicationDirPath() + "/oriel";
+        QVERIFY2(QFileInfo::exists(binary), qPrintable(binary));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString home = dir.filePath("home");
+        const QString config = dir.filePath("config");
+        const QString data = dir.filePath("data");
+        QVERIFY(QDir().mkpath(home));
+        QVERIFY(QDir().mkpath(config));
+        QVERIFY(QDir().mkpath(data));
+        const QString fakeBin = fakeSetupBin(dir.filePath("bin"));
+        const QString path = fakeBin + ":" + QProcessEnvironment::systemEnvironment().value("PATH");
+        const QProcessEnvironment env = cleanDisplayEnv(home, config, data, path);
+
+        for (const QString &flag : {QStringLiteral("--version"), QStringLiteral("-v")}) {
+            const ProcessResult result = runProcess(binary, {flag}, env);
+            QVERIFY(result.finished);
+            QCOMPARE(result.exitStatus, QProcess::NormalExit);
+            QCOMPARE(result.exitCode, 0);
+            QVERIFY2(result.out.contains("Oriel 0.1.0"), qPrintable(result.out + result.err));
+        }
+        for (const QString &flag : {QStringLiteral("--help"), QStringLiteral("-h")}) {
+            const ProcessResult result = runProcess(binary, {flag}, env);
+            QVERIFY(result.finished);
+            QCOMPARE(result.exitStatus, QProcess::NormalExit);
+            QCOMPARE(result.exitCode, 0);
+            QVERIFY(result.out.contains("Usage: oriel"));
+            QVERIFY(result.out.contains("--setup"));
+        }
+
+        const QString autostart = config + "/hypr/autostart.lua";
+        ProcessResult result = runProcess(binary, {QStringLiteral("--setup")}, env);
+        QVERIFY(result.finished);
+        QCOMPARE(result.exitStatus, QProcess::NormalExit);
+        QCOMPARE(result.exitCode, 0);
+        QVERIFY2(result.out.contains("Set Oriel's background start"), qPrintable(result.out + result.err));
+        {
+            QFile file(autostart);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(QString::fromUtf8(file.readAll()),
+                     QString("o.launch_on_start(\"oriel --background\")\n"));
+        }
+        result = runProcess(binary, {QStringLiteral("--setup")}, env);
+        QVERIFY(result.finished);
+        QCOMPARE(result.exitCode, 0);
+        QVERIFY(result.out.contains("already set"));
+        QFile file(autostart);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(file.readAll()).count("o.launch_on_start"), 1);
+        file.close();
+
+        // A dotfiles symlink is written through, not replaced by a file; the
+        // target's group and mode survive the atomic save.
+        QVERIFY(QFile::remove(autostart));
+        const QString target = dir.filePath("dotfiles-autostart.lua");
+        QVERIFY(write(target, "old\n"));
+        QVERIFY(QFile::link(target, autostart));
+        QVERIFY(QFile::setPermissions(target, QFile::ReadOwner | QFile::WriteOwner));
+#ifdef Q_OS_UNIX
+        gid_t groups[64];
+        gid_t sharedGroup = 0;
+        const int groupCount = ::getgroups(64, groups);
+        for (int i = 0; i < groupCount; ++i) {
+            if (groups[i] != ::getegid()) {
+                sharedGroup = groups[i];
+                break;
+            }
+        }
+        const QByteArray encodedTarget = QFile::encodeName(target);
+        const bool shared = sharedGroup != 0
+            && ::chown(encodedTarget.constData(), static_cast<uid_t>(-1), sharedGroup) == 0;
+        if (shared)
+            QCOMPARE(QFileInfo(target).groupId(), static_cast<uint>(sharedGroup));
+#endif
+        result = runProcess(binary, {QStringLiteral("--setup")}, env);
+        QVERIFY(result.finished);
+        QCOMPARE(result.exitCode, 0);
+        QVERIFY(QFileInfo(autostart).isSymLink());
+        {
+            QFile saved(target);
+            QVERIFY(saved.open(QIODevice::ReadOnly));
+            const QString text = QString::fromUtf8(saved.readAll());
+            QVERIFY(text.startsWith("old\n"));
+            QVERIFY(text.contains("o.launch_on_start(\"oriel --background\")"));
+        }
+        const QFile::Permissions savedPermissions = QFileInfo(target).permissions();
+        QVERIFY(savedPermissions & QFile::ReadOwner);
+        QVERIFY(savedPermissions & QFile::WriteOwner);
+        QCOMPARE(savedPermissions & (QFile::ReadGroup | QFile::WriteGroup | QFile::ExeGroup
+                                     | QFile::ReadOther | QFile::WriteOther | QFile::ExeOther),
+                 QFile::Permissions());
+#ifdef Q_OS_UNIX
+        if (shared)
+            QCOMPARE(QFileInfo(target).groupId(), static_cast<uint>(sharedGroup));
+#endif
+    }
+
+    void setupFailsCleanlyOnUnreadableOrReadOnlyAutostart() {
+#ifdef Q_OS_UNIX
+        if (::geteuid() == 0)
+            QSKIP("root can read unreadable files and write read-only directories");
+#endif
+        const QString binary = QCoreApplication::applicationDirPath() + "/oriel";
+        QVERIFY2(QFileInfo::exists(binary), qPrintable(binary));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString home = dir.filePath("home");
+        const QString config = dir.filePath("config");
+        const QString data = dir.filePath("data");
+        QVERIFY(QDir().mkpath(home));
+        QVERIFY(QDir().mkpath(config));
+        QVERIFY(QDir().mkpath(data));
+        const QString fakeBin = fakeSetupBin(dir.filePath("bin"));
+        const QString path = fakeBin + ":" + QProcessEnvironment::systemEnvironment().value("PATH");
+        const QProcessEnvironment env = cleanDisplayEnv(home, config, data, path);
+        const QString folder = config + "/hypr";
+        const QString autostart = folder + "/autostart.lua";
+        QVERIFY(QDir().mkpath(folder));
+        QVERIFY(write(autostart, "locked\n"));
+        QVERIFY(QFile::setPermissions(autostart, QFile::Permissions()));
+        ProcessResult result = runProcess(binary, {QStringLiteral("--setup")}, env);
+        QVERIFY(QFile::setPermissions(autostart, QFile::ReadOwner | QFile::WriteOwner));
+        QVERIFY(result.finished);
+        QVERIFY2(result.exitCode != 0, qPrintable(result.out));
+        QVERIFY2(result.out.contains("Could not read"), qPrintable(result.out));
+        {
+            QFile file(autostart);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), QByteArray("locked\n"));
+        }
+
+        // An existing writable file in a directory that cannot hold a temp file
+        // must not be truncated by the failed save.
+        QVERIFY(write(autostart, "kept\n"));
+        QVERIFY(QFile::setPermissions(folder, QFile::ReadOwner | QFile::ExeOwner
+                                                 | QFile::ReadGroup | QFile::ExeGroup));
+        result = runProcess(binary, {QStringLiteral("--setup")}, env);
+        QVERIFY(QFile::setPermissions(folder, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QVERIFY(result.finished);
+        QVERIFY2(result.exitCode != 0, qPrintable(result.out));
+        QVERIFY2(result.out.contains("Could not write"), qPrintable(result.out));
+        {
+            QFile file(autostart);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), QByteArray("kept\n"));
+        }
+    }
+
     // The web view is off: this is the native chrome around it, which is what
     // an offscreen test can hold steady without Chromium, a display, or a
     // network. Main.qml itself never imports QtWebEngine.
@@ -714,6 +1622,44 @@ private slots:
         QTest::keyClick(window, Qt::Key_W, Qt::ControlModifier);
         QTRY_VERIFY(!window->isVisible());
 
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+        QCoreApplication::removeTranslator(&translator);
+    }
+
+    void windowRetranslatesWhenTheLanguageChanges() {
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language", dir.path());
+        QCoreApplication::installTranslator(&translator);
+        Theme theme(dir.path());
+        Backend backend(dir.filePath("settings.ini"));
+        backend.setWebEnabled(false);
+
+        const QString hintText = QStringLiteral("On your phone, open WhatsApp, go to Linked devices, and scan the code here.");
+        QVERIFY(write(dir.path() + "/da.json", QJsonDocument(QJsonObject{{hintText, QStringLiteral("Danske ord")}})
+                                                   .toJson(QJsonDocument::Compact)));
+
+        QQmlApplicationEngine engine;
+        QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        QVERIFY(itemHasText(window->contentItem(), hintText));
+
+        QVERIFY(write(dir.path() + "/language", "da\n"));
+        QTRY_COMPARE(translator.language(), QString("da"));
+        QTRY_VERIFY(itemHasText(window->contentItem(), QStringLiteral("Danske ord")));
+        QVERIFY(write(dir.path() + "/language", "en\n"));
+        QTRY_VERIFY(itemHasText(window->contentItem(), hintText));
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);
     }

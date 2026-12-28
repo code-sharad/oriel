@@ -23,18 +23,22 @@ void ScreenShare::begin(const QWebEngineDesktopMediaRequest &request) {
 }
 
 void ScreenShare::selectScreen(int row) {
-    if (m_active && row >= 0) {
-        if (auto *model = m_request.screensModel())
-            m_request.selectScreen(model->index(row, 0));
-    }
+    if (!m_active)
+        return;
+    if (auto *model = m_request.screensModel(); model && row >= 0 && row < model->rowCount())
+        m_request.selectScreen(model->index(row, 0));
+    else
+        m_request.cancel();
     reset();
 }
 
 void ScreenShare::selectWindow(int row) {
-    if (m_active && row >= 0) {
-        if (auto *model = m_request.windowsModel())
-            m_request.selectWindow(model->index(row, 0));
-    }
+    if (!m_active)
+        return;
+    if (auto *model = m_request.windowsModel(); model && row >= 0 && row < model->rowCount())
+        m_request.selectWindow(model->index(row, 0));
+    else
+        m_request.cancel();
     reset();
 }
 

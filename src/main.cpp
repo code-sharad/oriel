@@ -14,9 +14,12 @@
 #include <QQuickWindow>
 #include <QStandardPaths>
 #include <QSystemTrayIcon>
+#include <QTemporaryDir>
 #include <QTextStream>
 #include <QTimer>
 #include <QUrl>
+
+#include <memory>
 
 #include "app/notificationicons.h"
 #include "app/screenshare.h"
@@ -28,6 +31,60 @@
 #include "translator.h"
 
 int main(int argc, char *argv[]) {
+    // --version and --help must answer before QApplication tries to open a
+    // display, so they work over SSH and in scripts with no session.
+    QStringList rawArguments;
+    rawArguments.reserve(argc);
+    for (int i = 0; i < argc; ++i)
+        rawArguments << QString::fromLocal8Bit(argv[i]);
+    if (rawArguments.contains(QStringLiteral("--version")) || rawArguments.contains(QStringLiteral("-v"))) {
+        QTextStream(stdout) << "Oriel 0.1.0\n";
+        return 0;
+    }
+    if (rawArguments.contains(QStringLiteral("--help")) || rawArguments.contains(QStringLiteral("-h"))) {
+        QTextStream(stdout)
+            << "Oriel — WhatsApp Web in a native window.\n\n"
+               "Usage: oriel [option] [whatsapp-link]\n\n"
+               "  oriel                 open Oriel, or bring it forward\n"
+               "  oriel --background    load WhatsApp out of sight\n"
+               "  oriel --toggle        show Oriel, or hide it when it is in front\n"
+               "  oriel --hide          hide the window\n"
+               "  oriel --compose       show Oriel and focus the message box\n"
+               "  oriel --setup         register the whatsapp:// handler and autostart\n"
+               "  oriel --version       print the version\n"
+               "  oriel --help          print this help\n";
+        return 0;
+    }
+
+    // A look run is a separate, short-lived process: it must draw its own
+    // window even while the user's Oriel is still running in the background.
+    const bool looking = qEnvironmentVariableIsSet("OMARCHY_LOOK_SCREENSHOT");
+
+    // `oriel --setup` only registers the app with the desktop; it is not a
+    // launch, so it works whether or not Oriel is already running, and it
+    // needs no display.
+    if (!looking && rawArguments.contains(QStringLiteral("--setup"))) {
+        QCoreApplication setupApp(argc, argv);
+        QCoreApplication::setApplicationName("oriel");
+        QCoreApplication::setOrganizationName("oriel");
+        QCoreApplication::setApplicationVersion("0.1.0");
+        return runOrielSetup();
+    }
+
+    // A look run must not touch the real Chromium profile, settings, or
+    // notification icon cache while the user's Oriel may be using them.
+    std::unique_ptr<QTemporaryDir> lookData;
+    if (looking) {
+        lookData = std::make_unique<QTemporaryDir>();
+        if (lookData->isValid()) {
+            for (const char *name : {"XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"}) {
+                const QString path = lookData->filePath(QString::fromLatin1(name).toLower());
+                QDir().mkpath(path);
+                qputenv(name, path.toUtf8());
+            }
+        }
+    }
+
     // WhatsApp Web's calls gate on SharedArrayBuffer, which Chromium exposes
     // only to cross-origin-isolated pages. WhatsApp serves COOP:
     // same-origin-allow-popups, which does not isolate the page, so the
@@ -50,25 +107,6 @@ int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
     app.setApplicationVersion("0.1.0");
 
-    if (app.arguments().contains(QStringLiteral("--version")) || app.arguments().contains(QStringLiteral("-v"))) {
-        QTextStream(stdout) << "Oriel " << app.applicationVersion() << '\n';
-        return 0;
-    }
-    if (app.arguments().contains(QStringLiteral("--help")) || app.arguments().contains(QStringLiteral("-h"))) {
-        QTextStream(stdout)
-            << "Oriel — WhatsApp Web in a native window.\n\n"
-               "Usage: oriel [option] [whatsapp-link]\n\n"
-               "  oriel                 open Oriel, or bring it forward\n"
-               "  oriel --background    load WhatsApp out of sight\n"
-               "  oriel --toggle        show Oriel, or hide it when it is in front\n"
-               "  oriel --hide          hide the window\n"
-               "  oriel --compose       show Oriel and focus the message box\n"
-               "  oriel --setup         register the whatsapp:// handler and autostart\n"
-               "  oriel --version       print the version\n"
-               "  oriel --help          print this help\n";
-        return 0;
-    }
-
     // Matches the window to oriel.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers
     // a run from build/, and needs qt6-svg's icon engine.
@@ -81,26 +119,22 @@ int main(int argc, char *argv[]) {
     // for the next launch; quitting is an explicit action.
     app.setQuitOnLastWindowClosed(false);
 
-    // A look run is a separate, short-lived process: it must draw its own
-    // window even while the user's Oriel is still running in the background.
-    const bool looking = qEnvironmentVariableIsSet("OMARCHY_LOOK_SCREENSHOT");
-
-    // `oriel --setup` only registers the app with the desktop; it is not a
-    // launch, so it works whether or not Oriel is already running.
-    if (!looking && app.arguments().contains(QStringLiteral("--setup")))
-        return runOrielSetup();
-
-    const bool background = !looking && app.arguments().contains(QStringLiteral("--background"));
-    const bool hide = !looking && app.arguments().contains(QStringLiteral("--hide"));
-    const bool toggle = !looking && app.arguments().contains(QStringLiteral("--toggle"));
-    const bool compose = !looking && app.arguments().contains(QStringLiteral("--compose"));
+    const QStringList arguments = app.arguments();
+    const auto hasArgument = [&arguments](const QString &flag) {
+        return arguments.contains(flag);
+    };
+    const bool background = !looking && hasArgument(QStringLiteral("--background"));
+    const bool hide = !looking && hasArgument(QStringLiteral("--hide"));
+    const bool toggle = !looking && hasArgument(QStringLiteral("--toggle"));
+    const bool compose = !looking && hasArgument(QStringLiteral("--compose"));
 
     // A link from the desktop or a terminal: whatsapp://send?phone=…,
     // wa.me/…, or an api.whatsapp.com page. Normalize it here so the process
     // that owns the window and one that forwards to it open the same page.
+    // Arguments start at 1: argv[0] is our own path, never a link.
     QUrl launchUrl;
-    for (const QString &argument : app.arguments()) {
-        const QUrl url = Backend::webWhatsAppUrl(argument);
+    for (int i = 1; i < arguments.size(); ++i) {
+        const QUrl url = Backend::webWhatsAppUrl(arguments.at(i));
         if (url.isValid()) {
             launchUrl = url;
             break;
@@ -248,24 +282,24 @@ int main(int argc, char *argv[]) {
         // backend. The icon itself is left alone; the bar draws it as-is.
         const auto updateTray = [&tray, &backend, window, muteAction] {
             const int unread = window ? Backend::unreadCount(window->title()) : 0;
-            QString tooltip = QCoreApplication::translate("Tray", "Oriel");
+            QString tooltip = QObject::tr("Oriel");
             if (unread > 0)
-                tooltip = QCoreApplication::translate("Tray", "Oriel — %1 unread").arg(unread);
+                tooltip = QObject::tr("Oriel — %1 unread").arg(unread);
             if (backend.muted())
-                tooltip += QCoreApplication::translate("Tray", " (muted)");
+                tooltip += QStringLiteral(" ") + QObject::tr("(muted)");
             tray.setToolTip(tooltip);
 
             muteAction->setChecked(backend.muted());
             muteAction->setText(backend.muted()
-                                    ? QCoreApplication::translate("Tray", "Unmute")
-                                    : QCoreApplication::translate("Tray", "Mute for 1 hour"));
+                                    ? QObject::tr("Unmute")
+                                    : QObject::tr("Mute for 1 hour"));
         };
 
         const auto translateTray = [openAction, reloadAction, unmuteAction, quitAction] {
-            openAction->setText(QCoreApplication::translate("Tray", "Open"));
-            reloadAction->setText(QCoreApplication::translate("Tray", "Reload"));
-            unmuteAction->setText(QCoreApplication::translate("Tray", "Unmute conversations"));
-            quitAction->setText(QCoreApplication::translate("Tray", "Quit"));
+            openAction->setText(QObject::tr("Open"));
+            reloadAction->setText(QObject::tr("Reload"));
+            unmuteAction->setText(QObject::tr("Unmute conversations"));
+            quitAction->setText(QObject::tr("Quit"));
         };
         translateTray();
         QObject::connect(&translator, &Translator::changed, &trayMenu, translateTray);

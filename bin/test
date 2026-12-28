@@ -6,4 +6,13 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 "$root/bin/build"
 "$root/bin/lint"
 "$root/bin/smoke"
-QT_QPA_PLATFORM=offscreen ctest --test-dir "$root/build" --output-on-failure --no-tests=error "$@"
+if command -v dbus-run-session >/dev/null 2>&1; then
+  # A private bus keeps the notification service tests away from the desktop's
+  # real notification daemon, and an unset platform theme keeps Qt from asking
+  # a portal (and its secrets service) to start on that empty bus.
+  env -u QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM=offscreen dbus-run-session -- \
+    ctest --test-dir "$root/build" --output-on-failure --no-tests=error "$@"
+else
+  env -u QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM=offscreen \
+    ctest --test-dir "$root/build" --output-on-failure --no-tests=error "$@"
+fi

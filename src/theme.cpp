@@ -30,8 +30,10 @@ const QList<QStringList> &aliases() {
     static const QList<QStringList> aliases{
         {"background", "bg", "color0"}, {"foreground", "fg", "color7"}, {"red", "color1"},
         {"green", "color2"}, {"yellow", "color3"}, {"blue", "color4"}, {"magenta", "color5", "purple"},
-        {"cyan", "color6"}, {"muted", "color8", "dark_foreground"},
+        {"cyan", "color6"}, {"dark_foreground", "color8", "foreground"},
+        {"muted", "color8", "dark_foreground"},
         {"selection", "selection_background", "color8", "background"}, {"orange", "yellow"},
+        {"accent", "color4", "blue"},
     };
     return aliases;
 }
@@ -78,8 +80,11 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, 
     // Hyprland announces a reload on its event socket once the new values are
     // in effect (a theme switch, the user's own config), so ask again then
     // rather than polling.
+    QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    if (runtime.isEmpty())
+        runtime = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
     const QString events = !hyprlandEvents.isEmpty() ? hyprlandEvents
-                         : hyprland ? qEnvironmentVariable("XDG_RUNTIME_DIR") + "/hypr/"
+                         : hyprland && !runtime.isEmpty() ? runtime + "/hypr/"
                                           + qEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE") + "/.socket2.sock"
                                     : QString();
     connect(&m_events, &QLocalSocket::readyRead, this, [this] {
@@ -89,6 +94,7 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, 
     });
     // Asked again on every connection, since a reload may have come between.
     connect(&m_events, &QLocalSocket::connected, this, [this] {
+        m_reconnect.stop();
         m_reconnect.setInterval(1000);
         refreshRounding();
     });
@@ -138,7 +144,7 @@ Theme::Palette Theme::readThemeColors(const QString &path) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
         return palette;
-    static const QRegularExpression entry(R"re(^\s*([a-z0-9_]+)\s*=\s*(["']?)(#[0-9a-fA-F]{6}|light|dark)\2\s*(#.*)?$)re");
+    static const QRegularExpression entry(R"re(^\s*([A-Za-z0-9_-]+)\s*=\s*(["']?)(#[0-9a-fA-F]{6}|light|dark)\2\s*(#.*)?$)re");
     QHash<QString, QString> modes;
     while (!file.atEnd()) {
         const auto match = entry.match(QString::fromUtf8(file.readLine()).trimmed());
@@ -200,9 +206,11 @@ void Theme::reload() {
     QStringList candidates{ancestor, QFileInfo(ancestor).absolutePath(), m_directory,
                            m_directory + "/theme", m_directory + "/theme/colors.toml"};
     candidates.removeDuplicates();
-    for (const auto &path : candidates)
-        if (QFileInfo::exists(path))
+    for (const auto &path : candidates) {
+        const QFileInfo info(path);
+        if (info.exists() && info.isReadable())
             m_watcher.addPath(path);
+    }
 
     const Palette palette = readThemeColors(m_directory + "/theme/colors.toml");
     const bool light = palette.colors.isEmpty() ? false : palette.light;

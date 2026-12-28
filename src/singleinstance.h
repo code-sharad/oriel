@@ -12,7 +12,8 @@ class SingleInstance : public QObject {
     Q_OBJECT
 
 public:
-    explicit SingleInstance(const QString &name = QStringLiteral("oriel"), QObject *parent = nullptr);
+    // An empty name picks a per-user socket in the runtime directory.
+    explicit SingleInstance(const QString &name = {}, QObject *parent = nullptr);
 
     // True when this process owns the window. Otherwise `request` is sent to
     // the running instance, and this process should exit. An empty request

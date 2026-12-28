@@ -12,8 +12,14 @@
 
 Translator::Translator(const QString &languageFile, const QString &catalogDirectory, QObject *parent)
     : QTranslator(parent),
-      m_languageFile(languageFile.isEmpty() ? QDir::homePath() + "/.config/omarchy/language" : languageFile),
+      m_languageFile(languageFile),
       m_catalogDirectory(catalogDirectory) {
+    if (m_languageFile.isEmpty()) {
+        QString configHome = qEnvironmentVariable("XDG_CONFIG_HOME");
+        if (configHome.isEmpty())
+            configHome = QDir::homePath() + "/.config";
+        m_languageFile = configHome + "/omarchy/language";
+    }
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
@@ -45,15 +51,25 @@ QString Translator::readLanguage(const QString &path) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
         return "en";
-    const QString code = QString::fromUtf8(file.readLine()).trimmed();
+    QString code = QString::fromUtf8(file.readLine()).trimmed();
+    if (code.startsWith(QChar(0xFEFF)))
+        code.remove(0, 1);
     static const QRegularExpression valid("^[a-z]{2,3}(-[A-Za-z]{2})?$");
-    return valid.match(code).hasMatch() ? code : "en";
+    if (!valid.match(code).hasMatch())
+        return "en";
+    // Catalog files and Omarchy's registry spell the region uppercase.
+    if (const qsizetype dash = code.indexOf('-'); dash >= 0)
+        code = code.left(dash + 1) + code.mid(dash + 1).toUpper();
+    return code;
 }
 
 // CLDR cardinal plural categories for whole counts, for Omarchy's languages
 // (the same rules as Omarchy's shell/Commons/Plural.js).
 QString Translator::pluralCategory(const QString &language, long long count) {
-    const long long n = count < 0 ? -count : count, n10 = n % 10, n100 = n % 100;
+    const unsigned long long n = count < 0
+        ? static_cast<unsigned long long>(-(count + 1)) + 1
+        : static_cast<unsigned long long>(count);
+    const unsigned long long n10 = n % 10, n100 = n % 100;
     const bool millions = n != 0 && n % 1000000 == 0;
     const bool teens = n100 >= 12 && n100 <= 14;
     const QString code = language;
@@ -88,7 +104,14 @@ QString Translator::pluralCategory(const QString &language, long long count) {
 // app's numbers and dates match the desktop's (Arabic there uses Western
 // digits); without Omarchy, Qt's own locale for the code.
 QLocale Translator::formatLocale(const QString &language) {
-    QFile registry(qEnvironmentVariable("OMARCHY_PATH") + "/default/i18n/locales.json");
+    QString registryPath = qEnvironmentVariable("OMARCHY_LOCALES_JSON");
+    if (registryPath.isEmpty()) {
+        QString root = qEnvironmentVariable("OMARCHY_PATH");
+        if (root.isEmpty())
+            root = QStringLiteral("/usr/share/omarchy");
+        registryPath = root + "/default/i18n/locales.json";
+    }
+    QFile registry(registryPath);
     if (registry.open(QIODevice::ReadOnly)) {
         const QString name = QJsonDocument::fromJson(registry.readAll()).object()
                                  .value(language).toObject().value("formatLocale").toString();
@@ -124,8 +147,9 @@ void Translator::reload() {
     QString directory = QFileInfo(m_languageFile).absolutePath();
     while (!QFileInfo::exists(directory) && directory != "/")
         directory = QFileInfo(directory).absolutePath();
-    m_watcher.addPath(directory);
-    if (QFileInfo::exists(m_languageFile))
+    if (QFileInfo(directory).isReadable())
+        m_watcher.addPath(directory);
+    if (QFileInfo(m_languageFile).isReadable())
         m_watcher.addPath(m_languageFile);
 
     // Catalogs are compiled in, so only a different language needs a reload.

@@ -89,8 +89,14 @@ Item {
         profile.spellCheckLanguages = languages
         profile.spellCheckEnabled = true
     }
-    function zoomIn() { if (pane.view) pane.view.zoomFactor = Math.min(pane.view.zoomFactor + 0.1, 3.0) }
-    function zoomOut() { if (pane.view) pane.view.zoomFactor = Math.max(pane.view.zoomFactor - 0.1, 0.5) }
+    function setZoomFactor(factor) {
+        if (!pane.view)
+            return
+        // Round the step so repeated zooming never accumulates 1.2000000002.
+        pane.view.zoomFactor = Math.round(Math.min(Math.max(factor, 0.5), 3.0) * 100) / 100
+    }
+    function zoomIn() { if (pane.view) pane.setZoomFactor(pane.view.zoomFactor + 0.1) }
+    function zoomOut() { if (pane.view) pane.setZoomFactor(pane.view.zoomFactor - 0.1) }
     function resetZoom() { if (pane.view) pane.view.zoomFactor = 1.0 }
 
     // Login can finish before Wi-Fi or DNS is ready. Retry the failed
@@ -142,19 +148,29 @@ Item {
         // A tag names the conversation; without one, every message gets its
         // own key so a click can still be routed back.
         const key = notification.tag.length > 0 ? notification.tag : "oriel-" + (++pane.notificationSeq)
+        // Qt's WebEngineNotification has no icon property in QML, so this
+        // app-only bridge turns it into a file the toast can draw.
+        const icon = notificationIcons.save(notification)
+        if (!backend.notifyMessage(notification.title, notification.message, key, icon)) {
+            // Muted: tell the page this notification is closed without
+            // disturbing an older toast still showing for the conversation.
+            notification.show()
+            notification.close()
+            return
+        }
+        const previous = pane.liveNotifications[key]
+        if (previous && previous !== notification)
+            previous.close()
         pane.liveNotifications[key] = notification
         notification.closed.connect(function() {
             if (pane.liveNotifications[key] === notification)
                 delete pane.liveNotifications[key]
         })
         notification.show()
-        // Qt's WebEngineNotification has no icon property in QML, so this
-        // app-only bridge turns it into a file the toast can draw.
-        backend.notifyMessage(notification.title, notification.message, key,
-                              notificationIcons.save(notification))
     }
 
     function downloadRequested(download) {
+        backend.prepareDownloadsFolder()
         download.downloadDirectory = backend.downloadsFolder()
         download.accept()
     }
@@ -260,6 +276,7 @@ Item {
     Menu {
         id: contextMenu
         property var request: null
+        onClosed: request = null
 
         // Right-clicking a misspelled word offers the page's corrections
         // before the usual actions, as Chromium's own menu would.
@@ -444,6 +461,7 @@ Item {
             backend.clearNotifications()
             pane.activated()
             notification.click()
+            notification.close()
         }
 
         function onNotificationActionInvoked(tag, action) {
@@ -456,8 +474,13 @@ Item {
                 // conversation, which is what marks it read, while the window
                 // stays exactly where it is.
                 notification.click()
+                notification.close()
             } else if (action === "mute") {
-                backend.muteConversation(tag)
+                // An untagged notification gets a per-message route key, but
+                // muting must last for the conversation, so use its title.
+                backend.muteConversation(notification.tag.length > 0 ? tag : "title:" + notification.title)
+                notification.close()
+            } else {
                 notification.close()
             }
         }
@@ -499,6 +522,10 @@ Item {
         p.downloadFinished.connect(pane.downloadFinished)
         viewLoader.sourceComponent = viewComponent
         pane.view = viewLoader.item
+        if (!pane.view) {
+            pane.failure = qsTr("Oriel couldn't open its WhatsApp profile.")
+            return
+        }
         pane.view.zoomFactor = backend.zoom
         pane.view.url = "https://web.whatsapp.com/"
     }

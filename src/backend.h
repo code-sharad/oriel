@@ -22,8 +22,10 @@ class Backend : public QObject {
     Q_PROPERTY(qreal zoom READ zoom WRITE setZoom NOTIFY zoomChanged)
 
 public:
-    // Tests pass a temp settings file so they never touch the user's own.
-    explicit Backend(const QString &settingsFile = {}, QObject *parent = nullptr);
+    // Tests pass a temp settings file so they never touch the user's own, and
+    // a dismiss command so they never run Omarchy's own notifier.
+    explicit Backend(const QString &settingsFile = {}, QObject *parent = nullptr,
+                     const QString &dismissCommand = {});
 
     bool hintDismissed() const;
     Q_INVOKABLE void dismissHint();
@@ -44,6 +46,8 @@ public:
     static QUrl webWhatsAppUrl(const QString &argument);
 
     Q_INVOKABLE QString downloadsFolder() const;
+    // Makes sure the folder exists before Qt accepts a download into it.
+    Q_INVOKABLE bool prepareDownloadsFolder() const;
     // The Chromium profile (login, local storage, cache) lives here.
     Q_INVOKABLE QString profileFolder() const;
     // Where Oriel keeps its files. Static so startup can import Relay's data
@@ -54,8 +58,8 @@ public:
     // A message notification. The tag names the conversation, so a newer
     // message replaces its toast; iconPath is an image file the desktop can
     // draw, or empty for the app's own icon. A muted conversation is kept off
-    // the desktop entirely.
-    Q_INVOKABLE void notifyMessage(const QString &title, const QString &message,
+    // the desktop entirely; false then tells the page not to wait on a toast.
+    Q_INVOKABLE bool notifyMessage(const QString &title, const QString &message,
                                    const QString &tag, const QString &iconPath);
     // A finished download: clicking its toast opens the file, and a button
     // reveals it in the file manager.
@@ -133,4 +137,11 @@ private:
     QHash<uint, QString> m_summariesById;
     QSet<uint> m_statusIds;
     uint m_statusId = 0;
+    // Replies are asynchronous and can arrive out of order. An epoch tells
+    // replies begun before clearNotifications apart from current ones, and a
+    // sequence per conversation keeps an older reply from claiming its tag.
+    quint64 m_epoch = 0;
+    quint64 m_sendSeq = 0;
+    QHash<QString, quint64> m_tagSeq;
+    quint64 m_statusSeq = 0;
 };

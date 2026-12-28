@@ -5,6 +5,7 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDesktopServices>
+#include <QDir>
 #include <QFileInfo>
 #include <QProcess>
 #include <QRegularExpression>
@@ -31,14 +32,24 @@ constexpr qreal kMaxZoom = 3.0;
 bool isWhatsAppHost(const QUrl &url) {
     if (!url.isValid() || (url.scheme() != "https" && url.scheme() != "http"))
         return false;
-    const QString host = url.host();
+    QString host = url.host().toLower();
+    while (host.endsWith('.'))
+        host.chop(1);
     return host == "whatsapp.com" || host.endsWith(".whatsapp.com")
         || host == "whatsapp.net" || host.endsWith(".whatsapp.net");
+}
+
+// The first path segment is the number or invite code; extra segments (a
+// trailing slash, a share suffix, a tracking path) are not part of it. The
+// encoded form is used so an encoded slash cannot smuggle in more.
+QString firstPathSegment(const QUrl &url) {
+    const QStringList segments = url.path(QUrl::FullyEncoded).split('/', Qt::SkipEmptyParts);
+    return segments.isEmpty() ? QString() : segments.first();
 }
 } // namespace
 
 // The settings live under ~/.config/oriel unless a test hands over its own.
-Backend::Backend(const QString &settingsFile, QObject *parent)
+Backend::Backend(const QString &settingsFile, QObject *parent, const QString &dismissCommand)
     : QObject(parent),
       m_settings(settingsFile.isEmpty() ? settingsPath() : settingsFile, QSettings::IniFormat) {
     // The daemon tells every client about every notification, so filter in the
@@ -63,15 +74,20 @@ Backend::Backend(const QString &settingsFile, QObject *parent)
     // screen after CloseNotification; its own command dismisses by summary.
     // Elsewhere the freedesktop call is the one that works, and this stays
     // empty.
-    m_dismissCommand = QStandardPaths::findExecutable(QStringLiteral("omarchy-notification-dismiss"));
-    if (m_dismissCommand.isEmpty()) {
-        const QString installed = QStringLiteral("/usr/share/omarchy/bin/omarchy-notification-dismiss");
-        if (QFileInfo(installed).isExecutable())
-            m_dismissCommand = installed;
+    if (!dismissCommand.isEmpty()) {
+        m_dismissCommand = dismissCommand;
+    } else {
+        m_dismissCommand = QStandardPaths::findExecutable(QStringLiteral("omarchy-notification-dismiss"));
+        if (m_dismissCommand.isEmpty()) {
+            const QString installed = QStringLiteral("/usr/share/omarchy/bin/omarchy-notification-dismiss");
+            if (QFileInfo(installed).isExecutable())
+                m_dismissCommand = installed;
+        }
     }
 
-    qreal savedZoom = m_settings.value("zoom", 1.0).toReal();
-    if (!std::isfinite(savedZoom))
+    bool zoomOk = false;
+    qreal savedZoom = m_settings.value("zoom").toReal(&zoomOk);
+    if (!zoomOk || !std::isfinite(savedZoom))
         savedZoom = 1.0;
     m_zoom = qBound(kMinZoom, savedZoom, kMaxZoom);
 }
@@ -145,10 +161,9 @@ QUrl Backend::webWhatsAppUrl(const QString &argument) {
     // wa.me/<number>[?text=…] takes the number from the path and moves it
     // into the query web.whatsapp.com expects.
     if (host == QLatin1String("wa.me")) {
-        QString number = url.path().mid(1);
-        while (number.endsWith('/'))
-            number.chop(1);
-        if (number.isEmpty())
+        const QString number = firstPathSegment(url);
+        static const QRegularExpression digits(QStringLiteral("^[0-9+]{1,20}$"));
+        if (!digits.match(number).hasMatch())
             return {};
         QUrlQuery query(url);
         query.removeAllQueryItems(QStringLiteral("phone"));
@@ -157,7 +172,8 @@ QUrl Backend::webWhatsAppUrl(const QString &argument) {
         web.setQuery(query);
         return web;
     }
-    if (host == QLatin1String("api.whatsapp.com") && url.path() == QLatin1String("/send")) {
+    if (host == QLatin1String("api.whatsapp.com")
+        && (url.path() == QLatin1String("/send") || url.path() == QLatin1String("/send/"))) {
         QUrl web(QStringLiteral("https://web.whatsapp.com/send"));
         web.setQuery(QUrlQuery(url));
         return web;
@@ -165,10 +181,9 @@ QUrl Backend::webWhatsAppUrl(const QString &argument) {
     // A group or community invite page is a code; WhatsApp Web accepts it
     // directly, without the intermediate site the browser would show.
     if (host == QLatin1String("chat.whatsapp.com")) {
-        QString code = url.path().mid(1);
-        while (code.endsWith('/'))
-            code.chop(1);
-        if (code.isEmpty())
+        const QString code = firstPathSegment(url);
+        static const QRegularExpression inviteCode(QStringLiteral("^[A-Za-z0-9_-]{1,64}$"));
+        if (!inviteCode.match(code).hasMatch())
             return {};
         QUrl web(QStringLiteral("https://web.whatsapp.com/accept"));
         QUrlQuery query;
@@ -183,6 +198,11 @@ QString Backend::downloadsFolder() const {
     return QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
 }
 
+bool Backend::prepareDownloadsFolder() const {
+    const QString folder = downloadsFolder();
+    return !folder.isEmpty() && QDir().mkpath(folder);
+}
+
 QString Backend::profilePath() {
     return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/oriel";
 }
@@ -195,10 +215,17 @@ QString Backend::profileFolder() const {
     return profilePath();
 }
 
-void Backend::notifyMessage(const QString &title, const QString &message, const QString &tag,
+bool Backend::notifyMessage(const QString &title, const QString &message, const QString &tag,
                             const QString &iconPath) {
-    if (muted() || m_mutedTags.contains(tag))
-        return;
+    // A tagged notification is muted by its conversation tag; an untagged one
+    // is muted by its conversation title, which works across messages.
+    if (muted() || m_mutedTags.contains(tag)
+        || m_mutedTags.contains(QStringLiteral("title:") + title)) {
+        // A toast still in flight from before the mute must not land after it.
+        if (!tag.isEmpty())
+            m_tagSeq.insert(tag, ++m_sendSeq);
+        return false;
+    }
     // "default" is the card click; the daemon runs it when the toast is
     // clicked. The other two become buttons on the toast.
     const QStringList actions{
@@ -212,6 +239,7 @@ void Backend::notifyMessage(const QString &title, const QString &message, const 
         {"image-path", iconPath.isEmpty() ? QStringLiteral("oriel") : iconPath},
     };
     send(title, message, actions, hints, m_idsByTag.value(tag, 0), tag, {});
+    return true;
 }
 
 void Backend::notifyDownload(const QString &title, const QString &fileName, const QString &filePath) {
@@ -293,15 +321,24 @@ void Backend::requestReload() {
 }
 
 void Backend::setZoom(qreal zoom) {
+    if (!std::isfinite(zoom))
+        return;
     const qreal clamped = qBound(kMinZoom, zoom, kMaxZoom);
     if (qFuzzyCompare(m_zoom, clamped))
         return;
     m_zoom = clamped;
     m_settings.setValue("zoom", m_zoom);
+    m_settings.sync();
     emit zoomChanged();
 }
 
 void Backend::clearNotifications() {
+    // Also invalidate replies that are still in flight: a toast the daemon
+    // sends back after the window is already forward must not reappear.
+    ++m_epoch;
+    m_tagSeq.clear();
+    m_statusSeq = 0;
+
     if (m_tagsById.isEmpty() && m_pathsById.isEmpty() && m_summariesById.isEmpty()
         && m_statusIds.isEmpty())
         return;
@@ -343,8 +380,13 @@ void Backend::clearNotifications() {
         QProcess::startDetached(m_dismissCommand, {summary});
     }
 
-    for (const QString &tag : tags)
+    QSet<QString> told;
+    for (const QString &tag : tags) {
+        if (told.contains(tag))
+            continue;
+        told.insert(tag);
         emit notificationClosed(tag);
+    }
 }
 
 int Backend::unreadCount(const QString &title) {
@@ -360,6 +402,13 @@ int Backend::unreadCount(const QString &title) {
 void Backend::send(const QString &title, const QString &message, const QStringList &actions,
                    const QVariantMap &hints, uint replaces, const QString &tag,
                    const QString &path, bool status) {
+    const quint64 epoch = m_epoch;
+    const quint64 seq = ++m_sendSeq;
+    if (status)
+        m_statusSeq = seq;
+    if (!tag.isEmpty())
+        m_tagSeq.insert(tag, seq);
+
     QDBusMessage call = QDBusMessage::createMethodCall(
         kNotificationsService, kNotificationsPath, kNotificationsInterface, QStringLiteral("Notify"));
     call << QStringLiteral("Oriel") << replaces << QStringLiteral("oriel")
@@ -369,31 +418,71 @@ void Backend::send(const QString &title, const QString &message, const QStringLi
     // notification, which is a round trip before the toast is even sent.
     auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this,
-            [this, tag, path, title, status](QDBusPendingCallWatcher *done) {
+            [this, tag, path, title, status, epoch, seq](QDBusPendingCallWatcher *done) {
         done->deleteLater();
         const QDBusPendingReply<uint> reply = *done;
-        if (reply.isError())
+        if (reply.isError()) {
+            if (epoch != m_epoch) {
+                if (!tag.isEmpty() && !m_tagSeq.contains(tag))
+                    emit notificationClosed(tag);
+                return;
+            }
+            if (status && m_statusSeq == seq)
+                m_statusSeq = 0;
+            if (!tag.isEmpty() && m_tagSeq.value(tag) == seq) {
+                m_tagSeq.remove(tag);
+                // The replacement failed, so the old toast's actions can no
+                // longer reach a page notification; close it with the new.
+                if (const uint old = m_idsByTag.take(tag); old != 0) {
+                    m_tagsById.remove(old);
+                    m_pathsById.remove(old);
+                    m_summariesById.remove(old);
+                    closeNotification(old);
+                }
+                emit notificationClosed(tag);
+            }
             return;
+        }
         const uint id = reply.value();
-        m_summariesById.insert(id, title);
+        // A reply from before a clear, or an older notification for the same
+        // conversation, has already been superseded: close that toast and do
+        // not let it claim the conversation's id. Do not close an id a newer
+        // reply already owns, in case a daemon reuses ids.
+        if (epoch != m_epoch || (status && m_statusSeq != seq)
+            || (!tag.isEmpty() && m_tagSeq.value(tag) != seq)) {
+            const bool tracked = m_tagsById.contains(id) || m_pathsById.contains(id)
+                                 || m_summariesById.contains(id) || m_statusIds.contains(id);
+            if (!tracked)
+                closeNotification(id);
+            // The page notification for a send cleared before its reply is
+            // still waiting for its closed signal, unless a newer send for the
+            // same conversation has already taken its place.
+            if (epoch != m_epoch && !tag.isEmpty() && !m_tagSeq.contains(tag))
+                emit notificationClosed(tag);
+            return;
+        }
         if (status) {
             // Only one status toast is wanted at a time; a newer one replaces
             // the old, whose id must stop opening Oriel.
-            if (m_statusId != 0 && m_statusId != id)
+            if (m_statusId != 0 && m_statusId != id) {
                 m_statusIds.remove(m_statusId);
+                m_summariesById.remove(m_statusId);
+            }
             m_statusId = id;
             m_statusIds.insert(id);
         }
         if (!tag.isEmpty()) {
             // A replacement may come back with a new id; the old one must not
-            // keep routing actions to this conversation.
+            // keep routing actions or summaries from this conversation.
             if (const uint old = m_idsByTag.value(tag, 0); old != 0 && old != id) {
                 m_tagsById.remove(old);
                 m_pathsById.remove(old);
+                m_summariesById.remove(old);
             }
             m_idsByTag.insert(tag, id);
             m_tagsById.insert(id, tag);
         }
+        m_summariesById.insert(id, title);
         if (!path.isEmpty())
             m_pathsById.insert(id, path);
     });
@@ -409,8 +498,12 @@ void Backend::closeNotification(uint id) {
 
 void Backend::handleActionInvoked(uint id, const QString &action) {
     if (m_statusIds.remove(id)) {
-        if (m_statusId == id)
+        if (m_statusId == id) {
             m_statusId = 0;
+            m_statusSeq = 0;
+        }
+        m_summariesById.remove(id);
+        closeNotification(id);
         // A status toast has one job: bring Oriel forward so the phone can be
         // linked or the connection can be watched.
         emit showRequested();
@@ -433,11 +526,13 @@ void Backend::handleActionInvoked(uint id, const QString &action) {
         } else if (action == QStringLiteral("folder")) {
             QDesktopServices::openUrl(QUrl::fromLocalFile(file.absolutePath()));
         }
+        closeNotification(id);
         return;
     }
     if (tag.isEmpty())
         return;
     if (action == kDefaultAction) {
+        closeNotification(id);
         emit notificationClicked(tag);
         return;
     }
@@ -448,15 +543,17 @@ void Backend::handleActionInvoked(uint id, const QString &action) {
 
 void Backend::handleNotificationClosed(uint id, uint reason) {
     Q_UNUSED(reason)
+    m_summariesById.remove(id);
     if (m_statusIds.remove(id)) {
-        if (m_statusId == id)
+        if (m_statusId == id) {
             m_statusId = 0;
+            m_statusSeq = 0;
+        }
         return;
     }
 
     const QString tag = m_tagsById.take(id);
     m_pathsById.remove(id);
-    m_summariesById.remove(id);
     if (tag.isEmpty())
         return;
     if (m_idsByTag.value(tag) == id)

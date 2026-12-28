@@ -22,6 +22,8 @@ NotificationIcons::NotificationIcons(QObject *parent) : QObject(parent) {
     m_folder = base + "/notifications";
     QDir folder(m_folder);
     folder.mkpath(".");
+    // Contact pictures are private; keep the cache directory to the user.
+    QFile::setPermissions(m_folder, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
 
     // Icons only need to live while a toast is up, and each launch meets
     // WhatsApp afresh, so nothing from the last session is worth keeping.
@@ -56,7 +58,17 @@ QString NotificationIcons::save(QObject *object) {
     const QString path = m_folder + "/"
         + QString::fromLatin1(QCryptographicHash::hash(png, QCryptographicHash::Sha1).toHex())
         + QStringLiteral(".png");
-    if (!QFile::exists(path) && !square.save(path, "PNG"))
+    if (QFile::exists(path))
+        return path;
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
         return {};
+    if (file.write(png) != png.size()) {
+        file.close();
+        QFile::remove(path);
+        return {};
+    }
+    file.close();
+    QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
     return path;
 }

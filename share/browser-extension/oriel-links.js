@@ -7,25 +7,30 @@
 // other link on the page are left alone.
 
 (() => {
+  const inviteCode = /^[A-Za-z0-9_-]{1,64}$/;
+  const phoneNumber = /^[0-9+]{1,20}$/;
+
   function orielUrl(url) {
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
     const host = url.hostname.toLowerCase();
 
     // A group or community invite code.
     if (host === 'chat.whatsapp.com') {
       const code = url.pathname.split('/').filter(Boolean)[0];
-      return code ? 'whatsapp://chat?code=' + encodeURIComponent(code) : '';
+      return code && inviteCode.test(code) ? 'whatsapp://chat?code=' + encodeURIComponent(code) : '';
     }
 
-    // wa.me/<number>[?text=…]
+    // wa.me/<number>[?text=…]. Other wa.me paths (message short links) are
+    // not phone numbers, so leave them for the browser instead of guessing.
     if (host === 'wa.me') {
       const number = url.pathname.split('/').filter(Boolean)[0];
-      if (!number) return '';
+      if (!number || !phoneNumber.test(number)) return '';
       return 'whatsapp://send?phone=' + encodeURIComponent(number)
              + (url.search ? '&' + url.search.slice(1) : '');
     }
 
     // The long form of the same message link.
-    if (host === 'api.whatsapp.com' && url.pathname === '/send')
+    if (host === 'api.whatsapp.com' && (url.pathname === '/send' || url.pathname === '/send/'))
       return 'whatsapp://send' + (url.search || '');
 
     // WhatsApp Web's own invite page, linked directly by some sites.
