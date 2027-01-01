@@ -30,6 +30,7 @@ metadata differs.
    and how you tested it. The first build waits for a maintainer's
    `build-approved` label.
 
-The recipe is `release_ring: fast`, so it reaches `edge`, `rc`, and `stable`
-when it merges. Remove that field if you would rather wait for the normal
-promotion.
+The package publishes to `edge` on merge and reaches `rc` and `stable` through
+normal channel promotion. Oriel links against Qt 6, so the recipe declares
+`rebuild_on` for its Qt packages. Version changes in those dependencies
+trigger an Oriel rebuild.
